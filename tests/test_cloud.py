@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Testy integracji chmury (rclone mockowany — bez sieci i bez konta)."""
+"""Cloud integration tests, rclone mocked, no network and no account"""
 
 import json
 import os
@@ -100,7 +100,7 @@ class CloudRunTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="bt-cloudrun-")
         self.source = write(os.path.join(self.tmp, "src", "a.txt"), "A")
         self.uploaded = []
-        # Testy nie mogą pytać prawdziwego konta o sesję.
+        # The tests must not ask a real account about the session
         self.session = mock.patch.object(cloud, "require_session", return_value="ok")
         self.session.start()
         self.addCleanup(self.session.stop)
@@ -130,7 +130,7 @@ class CloudRunTests(unittest.TestCase):
         self._assert_archive_kept(backup)
 
     def _assert_archive_kept(self, backup):
-        """Gotowe archiwum zostaje w staging jako baza przebiegu przyrostowego."""
+        """A finished archive stays in staging as the base for the next diff run"""
         folder = core.staging_path(backup)
         self.assertTrue(os.path.isfile(os.path.join(folder, "Kopia.zip")))
         self.assertEqual([n for n in os.listdir(folder)
@@ -275,7 +275,7 @@ class RcloneConfigTests(unittest.TestCase):
 
 
 class CloudFolderMemoryTests(unittest.TestCase):
-    """Każda chmura pamięta swój folder, także po powrocie z trybu lokalnego."""
+    """Each cloud keeps its folder, also after switching back to local"""
 
     def _cloud(self, provider, path, paths=None):
         raw = {"provider": provider, "path": path}
@@ -352,7 +352,7 @@ class CloudFolderMemoryTests(unittest.TestCase):
 
 
 class CloudDownloadTests(unittest.TestCase):
-    """Sprawdzenie i pobranie kopii z chmury — rclone mockowany, bez sieci."""
+    """Checking and downloading a copy from the cloud, rclone mocked"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="bt-dl-")
@@ -464,14 +464,14 @@ class CloudDownloadTests(unittest.TestCase):
 
 
 class DownloadUiHelperTests(unittest.TestCase):
-    """Pomocnicze funkcje UI pobierania (bez okna Tk)."""
+    """Download UI helpers, without a Tk window"""
 
     @classmethod
     def setUpClass(cls):
         try:
             import threading
-            import app  # noqa: F401 - wymaga customtkinter
-        except Exception:  # pragma: no cover - brak GUI w środowisku testowym
+            import app  # noqa: F401 - needs customtkinter
+        except Exception:  # pragma: no cover - no GUI in the test environment
             raise unittest.SkipTest("customtkinter not available")
         import app as app_module
         cls.helpers = app_module.BackupApp
@@ -485,7 +485,7 @@ class DownloadUiHelperTests(unittest.TestCase):
         i18n.set_language("en")
 
     def _bare_app(self):
-        """Obiekt klasy aplikacji bez budowania okna — do testu samego Stop."""
+        """An app object with no window, to test Stop alone"""
         instance = object.__new__(self.helpers)
         instance._downloading = "id-1"
         instance._download_cancel = self.threading.Event()
@@ -522,9 +522,9 @@ class DownloadUiHelperTests(unittest.TestCase):
 
 
 class CloudAuthTests(unittest.TestCase):
-    """Wygasły token: prawdziwa przyczyna w komunikacie + odnowienie bez klucza."""
+    """Expired token: the real cause in the message, renewal without a key"""
 
-    # Dokładnie to, co rclone wypisuje z --use-json-log (zweryfikowane na żywo).
+    # Exactly what rclone prints with --use-json-log, verified live
     GOOGLE_ERROR = json.dumps({
         "time": "2026-11-12T00:44:45+01:00",
         "level": "critical",
@@ -576,7 +576,7 @@ class CloudAuthTests(unittest.TestCase):
 
     def test_cause_is_found_past_the_truncated_tail(self):
         self.assertEqual(cloud._auth_problem(self.GOOGLE_ERROR), "expired")
-        # przyczyna bywa dalej niż 300 znaków, którymi kończy się komunikat
+        # the cause sits past the 300 chars the message is cut to
         noisy = "x" * 600 + " invalid_grant: maybe token expired?"
         self.assertEqual(cloud._auth_problem(noisy), "expired")
 
@@ -620,7 +620,7 @@ class CloudAuthTests(unittest.TestCase):
 
 
 class CloudTokenStateTests(unittest.TestCase):
-    """Sprawdzenie sesji w tle: ok / expired / offline, z pamięcią wyniku."""
+    """Background session check: ok / expired / offline, result cached"""
 
     def setUp(self):
         self._language = i18n.language()
@@ -687,13 +687,13 @@ class CloudTokenStateTests(unittest.TestCase):
 
 
 class RenewUiHelperTests(unittest.TestCase):
-    """Wiersz z wygasłą sesją: plakietka i przycisk „Odnów sesję"."""
+    """A row with an expired session: badge and a Renew session button"""
 
     @classmethod
     def setUpClass(cls):
         try:
             import app as app_module
-        except Exception:  # pragma: no cover - brak GUI w środowisku testowym
+        except Exception:  # pragma: no cover - no GUI in the test environment
             raise unittest.SkipTest("customtkinter not available")
         cls.helpers = app_module.BackupApp
 

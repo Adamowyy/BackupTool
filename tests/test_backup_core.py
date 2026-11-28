@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Testy logiki BackupTool — bez GUI, bez zależności zewnętrznych.
-
-Uruchomienie:  python -m unittest discover -s tests -v
-"""
+"""BackupTool logic tests: no GUI, no external dependencies"""
 
 import json
 import os
@@ -171,7 +168,7 @@ class ValidationTests(unittest.TestCase):
 
 
 class SetupProblemTests(unittest.TestCase):
-    """Co blokuje Start po przywróceniu listy na innym komputerze."""
+    """What blocks Start after restoring a list on another machine"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="bt-setup-")
@@ -262,7 +259,7 @@ class BackupRunTests(unittest.TestCase):
     def test_copy_mode_overwrites_and_adds_without_deleting(self):
         backup = core.new_backup("Kopia", [self.source], self.out, False)
         self.assertTrue(core.run_backup(backup)["ok"])
-        # zmiana treści + nowy plik w źródle + plik, którego źródło już nie ma
+        # changed content, a new file, and a file whose source is gone
         write(os.path.join(self.source, "a.txt"), "AAA v2")
         write(os.path.join(self.source, "nowy.txt"), "NOWY")
         stale = write(os.path.join(self.out, "Kopia", "src", "stary.txt"), "STARY")

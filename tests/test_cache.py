@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Sprzątanie map i staging po backupach, których nie ma już na liście."""
+"""Cleanup of maps and staging for backups gone from the list"""
 
 import os
 import sys

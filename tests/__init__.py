@@ -1,4 +1,4 @@
-"""Wspólne środowisko testów: nie dotykamy prawdziwych folderów użytkownika."""
+"""Shared test setup: the real user folders are never touched"""
 
 import os
 import tempfile

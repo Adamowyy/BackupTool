@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Wybór backupów do uruchomienia i kolejka w trakcie trwającego przebiegu."""
+"""Backup selection and the queue during a running pass"""
 
 import os
 import shutil

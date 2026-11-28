@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wykrywanie danych Hermesa i Obsidiana na danym komputerze."""
+"""Detects Hermes and Obsidian data on this machine"""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def _looks_like_hermes(path: str) -> bool:
     return found >= 2 or os.path.isfile(os.path.join(path, "config.yaml"))
 
 def _memory_provider(config_path: str):
-    """Jaki provider pamięci ma włączony Hermes (mnemosyne / wbudowana)."""
+    """Which memory provider Hermes runs (mnemosyne or built in)"""
     try:
         with open(config_path, "r", encoding="utf-8", errors="replace") as handle:
             lines = handle.read().splitlines()
@@ -119,7 +119,7 @@ def _mnemosyne_dirs(root: str, include_user_dir: bool = True) -> list:
     return dirs
 
 def hermes_inventory(root: str, include_user_dir: bool = True) -> dict:
-    """Co Hermes ma na dysku: ścieżki do kopiowania i tryb pamięci."""
+    """What Hermes holds on disk: paths to copy and the memory mode"""
     mnemo_dirs = _mnemosyne_dirs(root, include_user_dir=include_user_dir)
     memories_dir = os.path.join(root, "memories")
     builtin_files = []
@@ -154,7 +154,7 @@ def hermes_inventory(root: str, include_user_dir: bool = True) -> dict:
     }
 
 def detect_hermes(candidates=None):
-    """Pierwszy folder, który naprawdę wygląda na dane Hermesa."""
+    """First folder that really looks like Hermes data"""
     for candidate in (candidates if candidates is not None else _hermes_candidates()):
         if _looks_like_hermes(candidate):
             return hermes_inventory(candidate)
@@ -191,7 +191,7 @@ def _shallow_vault_search() -> list:
     return found
 
 def detect_obsidian():
-    """Sejfy Obsidiana — z jego własnego rejestru, z fallbackiem na Documents."""
+    """Obsidian vaults from its own registry, falling back to Documents"""
     vaults = []
     source = None
     for config_path in OBSIDIAN_CONFIGS:
@@ -219,11 +219,11 @@ def detect_obsidian():
     return {"vaults": unique, "config": source}
 
 def detect() -> dict:
-    """Pełna detekcja dla UI: {'hermes': {...}|None, 'obsidian': {...}}."""
+    """Full detection for the UI: {'hermes': {...}|None, 'obsidian': {...}}"""
     return {"hermes": detect_hermes(), "obsidian": detect_obsidian()}
 
 def hermes_specs(inventory: dict, memory: str) -> list:
-    """Specyfikacje źródeł backupu danych Hermesa (gotowe do collect)."""
+    """Source specs for a Hermes data backup, ready for collect"""
     root = inventory["root"]
     specs = []
     include = [name for name in HERMES_INCLUDE if os.path.exists(os.path.join(root, name))]

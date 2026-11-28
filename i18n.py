@@ -1,4 +1,4 @@
-"""UI translations. English strings are the source; Polish lives here."""
+"""UI translations. English strings are the source; Polish lives here"""
 
 LANGUAGES = ("pl", "en")
 LABELS = {"pl": "PL", "en": "EN"}
@@ -16,6 +16,7 @@ PL = {
     "Removed from the queue.": "Usunięto z kolejki.",
     "The previous archive is damaged.": "Poprzednie archiwum jest uszkodzone.",
     "Nothing changed — the copy is up to date.": "Bez zmian — kopia jest aktualna.",
+    "Changed files…": "Zmienione pliki…",
     "Application": "Program",
     "Check for updates": "Sprawdź aktualizacje",
     "Checking for updates…": "Sprawdzam aktualizacje…",
@@ -336,7 +337,7 @@ PL = {
         "Otwieram przeglądarkę — zaloguj się i zatwierdź dostęp…",
     "Uploading files to {provider}…": "Wysyłam pliki do {provider}…",
 
-    # Menu: kopia i przywracanie listy backupów
+    # Menu: copy and restore the backup list
     "Menu": "Menu",
     "Backup list": "Backup listy",
     "Restore list": "Przywróć listę",
@@ -388,7 +389,7 @@ def language() -> str:
     return _current[0]
 
 def t(text: str, **params) -> str:
-    """Translate an English string to the active language and format it."""
+    """Translate an English string to the active language and format it"""
     if _current[0] == "pl":
         text = PL.get(text, text)
     try:

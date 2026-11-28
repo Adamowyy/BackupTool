@@ -1,9 +1,4 @@
-"""Lista backupów jako przenośny plik: zapis, odczyt i wymiana z chmurą.
-
-Po formacie komputera wystarczy zainstalować BackupTool i wskazać plik listy
-w menu „Przywróć listę”, a wpisy wracają razem ze źródłami, celem zapisu
-i ustawieniami chmury. Pliki kopii nie są ruszane: przenosi się tylko lista.
-"""
+"""Backup list as a portable file: save, read, exchange with a cloud"""
 
 from __future__ import annotations
 
@@ -25,7 +20,7 @@ TMP_SUFFIX = ".part"
 
 
 class ListError(Exception):
-    """Lista nieczytelna albo obca, komunikat gotowy dla użytkownika."""
+    """List unreadable or foreign, message ready for the user"""
 
 
 def now_iso() -> str:
@@ -33,7 +28,7 @@ def now_iso() -> str:
 
 
 def build_payload(state: dict) -> dict:
-    """Zawartość pliku listy: nagłówek wersji plus wpisy backupów."""
+    """Contents of the list file: version header plus backup entries"""
     backups = []
     for backup in state.get("backups", []):
         entry = dict(backup)
@@ -44,7 +39,7 @@ def build_payload(state: dict) -> dict:
 
 
 def dump_payload(payload: dict, path: str) -> None:
-    """Zapis atomowy, więc przerwany zapis nie zostawia połowy pliku listy."""
+    """Atomic write, so an interrupted save leaves no half list file"""
     folder = os.path.dirname(os.path.abspath(path))
     try:
         os.makedirs(folder, exist_ok=True)
@@ -62,11 +57,7 @@ def dump_payload(payload: dict, path: str) -> None:
 
 
 def read_payload(path: str) -> dict:
-    """Wczytuje plik listy: {"backups": [...], "created_at": "..."}.
-
-    Odrzuca pliki obce i puste listy: przywrócenie niczego nie ma sensu,
-    a wyczyszczenie obecnej listy byłoby trudną do cofnięcia pomyłką.
-    """
+    """Reads the list file -> {"backups": [...], "created_at": "..."}"""
     try:
         with open(path, "r", encoding="utf-8-sig") as handle:
             raw = json.load(handle)
@@ -86,13 +77,13 @@ def read_payload(path: str) -> dict:
 
 
 def suggested_filename() -> str:
-    """backup-list-2026-10-20.json, czyli data w nazwie, żeby pliki się nie myliły."""
+    """backup-list-2026-10-20.json, dated so files cannot be confused"""
     stem = os.path.splitext(LIST_FILE)[0]
     return f"{stem}-{datetime.date.today():%Y-%m-%d}.json"
 
 
 def missing_sources(backups) -> int:
-    """Ile źródeł z listy nie istnieje na tym komputerze (np. po formacie)."""
+    """How many sources on the list are gone from this machine"""
     return sum(len(core.missing_sources(backup)) for backup in backups or [])
 
 
@@ -101,7 +92,7 @@ def _list_temp_dir() -> str:
 
 
 def cloud_upload(payload: dict, provider: str, on_percent=None) -> dict:
-    """Wysyła listę do chmury i potwierdza, że plik rzeczywiście tam jest."""
+    """Uploads the list and confirms the file really is there"""
     workdir = _list_temp_dir()
     try:
         local = os.path.join(workdir, LIST_FILE)
@@ -120,7 +111,7 @@ def cloud_upload(payload: dict, provider: str, on_percent=None) -> dict:
 
 
 def cloud_download(provider: str) -> dict:
-    """Pobiera listę z chmury do pliku tymczasowego i zwraca jej zawartość."""
+    """Downloads the list to a temp file and returns its contents"""
     info = cloud.remote_file(provider, LIST_FOLDER, LIST_FILE)
     if not info:
         raise ListError(i18n.t("No list in the cloud yet — save it first."))

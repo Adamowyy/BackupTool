@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Postęp w kolejce UI: limit wysyłki i ograniczony drenaż."""
+"""Progress in the UI queue: send limit and bounded drain"""
 
 import os
 import queue

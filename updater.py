@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Aktualizacja BackupTool z GitHuba: sprawdzenie, pobranie i podmiana exe.
-
-Windows nie pozwala nadpisać działającego pliku, więc podmianę robi mały
-skrypt wsadowy, który czeka na koniec tego procesu, kopiuje nowy exe na
-miejsce starego i uruchamia aplikację ponownie.
-"""
+"""Updating BackupTool from GitHub: check, download, swap the exe"""
 
 import datetime
 import hashlib
@@ -19,7 +14,7 @@ import tempfile
 import urllib.request
 
 APP_NAME = "BackupTool"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 APP_EXE_NAME = "BackupTool.exe"
 RELEASES_API = "https://api.github.com/repos/Adamowyy/BackupTool/releases/latest"
 USER_AGENT = f"{APP_NAME}/{APP_VERSION}"
@@ -27,7 +22,7 @@ NEWLINE_CRLF = chr(13) + chr(10)
 
 
 class UpdaterError(Exception):
-    """Aktualizacja nie doszła do skutku; tekst jest kluczem tłumaczenia."""
+    """The update failed; the text is a translation key"""
 
 
 def version_key(name):
@@ -35,7 +30,7 @@ def version_key(name):
 
 
 def is_newer(version) -> bool:
-    """Czy `version` jest nowsza od uruchomionej wersji."""
+    """True when version is newer than the running one"""
     theirs, ours = version_key(version), version_key(APP_VERSION)
     if not theirs:
         return False
@@ -44,10 +39,7 @@ def is_newer(version) -> bool:
 
 
 def parse_release(data, exe_name=APP_EXE_NAME):
-    """{"version", "exe", "sha256"} z odpowiedzi GitHuba albo None.
-
-    Wydanie bez pliku exe (sam opis, draft) nie jest aktualizacją.
-    """
+    """{'version', 'exe', 'sha256'} from the GitHub answer, or None"""
     version = str((data or {}).get("tag_name") or "").strip().lstrip("vV")
     if not version_key(version):
         return None
@@ -72,7 +64,7 @@ def fetch_latest_release(timeout=15):
 
 
 def available_update(timeout=15):
-    """Nowe wydanie do zainstalowania albo None (brak sieci też daje None)."""
+    """A release worth installing, or None, no network gives None too"""
     try:
         release = fetch_latest_release(timeout=timeout)
     except (OSError, ValueError):
@@ -96,7 +88,7 @@ def update_failed_file():
 
 
 def write_start_marker():
-    """Dowód, że build wstał - skrypt podmiany czeka na ten plik."""
+    """Proof the build came up: the swap script waits for this file"""
     try:
         os.makedirs(update_dir(), exist_ok=True)
         with open(update_marker(), "w", encoding="utf-8") as handle:
@@ -135,7 +127,7 @@ def _fetch_text(url, timeout=30):
 
 
 def download_release_asset(url, dest, sha256_url=None, timeout=120):
-    """Pobiera plik wydania, sprawdza sumę i to, czy to naprawdę exe."""
+    """Downloads the release file, checks the sum and that it is really an exe"""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -214,7 +206,7 @@ SELF_UPDATE_SCRIPT = NEWLINE_CRLF.join([
 
 
 def launch_self_update(new_exe, version, target=None):
-    """Uruchamia skrypt podmiany; wywołujący musi zaraz zakończyć proces."""
+    """Starts the swap script; the caller has to exit right after"""
     target = os.path.abspath(target or app_exe_path())
     wanted = re.sub(r"[^0-9A-Za-z._-]", "", str(version)) or APP_VERSION
     script = SELF_UPDATE_SCRIPT.format(
@@ -225,7 +217,7 @@ def launch_self_update(new_exe, version, target=None):
     batch = os.path.join(update_dir(), "apply_update.bat")
     with open(batch, "w", encoding="utf-8", newline="") as handle:
         handle.write(script)
-    # _MEIPASS2 z jednego exe wskazywałby na folder, który zaraz znika.
+    # a _MEIPASS2 from one exe would point at a folder that disappears
     env = {k: v for k, v in os.environ.items()
            if k != "_MEIPASS2" and not k.startswith("_PYI")}
     flags = 0

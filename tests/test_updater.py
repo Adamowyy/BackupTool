@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Aktualizacja z GitHuba: wersje, wydania, pobieranie i skrypt podmiany."""
+"""Update from GitHub: versions, releases, download and swap script"""
 
 import os
 import sys

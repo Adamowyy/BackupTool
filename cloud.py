@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chmury przez rclone: instalacja, logowanie w przeglądarce, wysyłka backupu."""
+"""Clouds through rclone: install, browser login, upload"""
 
 from __future__ import annotations
 
@@ -25,23 +25,22 @@ BACKENDS = {"dropbox": "dropbox", "gdrive": "drive"}
 PROVIDER_LABELS = {"dropbox": "Dropbox", "gdrive": "Google Drive"}
 RCLONE_MIN_SIZE = 5_000_000
 
-# Ile sekund wierzymy wynikowi sprawdzenia tokenu (żeby nie pytać chmury
-# przy każdym odświeżeniu ustawień).
+# Seconds a token check is trusted, so refreshing settings does not ask the cloud
 STATE_TTL = 300.0
 _STATE_CACHE: dict = {}
 _STATE_LOCK = threading.Lock()
 
 class CloudError(Exception):
-    """Błąd integracji z chmurą — komunikat dla użytkownika."""
+    """Cloud integration error, with a message for the user"""
 
 class CloudAuthError(CloudError):
-    """Sesja chmury padła — da się ją odnowić jednym kliknięciem (bez nowego klucza)."""
+    """Cloud session expired; one click renews it with the same key"""
 
 _ACTIVE_PIDS: set = set()
 _ACTIVE_LOCK = threading.Lock()
 
 def kill_active() -> None:
-    """Ubija trwające wysyłki rclone (wywoływane przy zamykaniu aplikacji)."""
+    """Kills running rclone uploads, called when the app closes"""
     with _ACTIVE_LOCK:
         pids = list(_ACTIVE_PIDS)
     for pid in pids:
@@ -79,7 +78,7 @@ def _download(url: str, target: str, timeout: int = 120) -> None:
         shutil.copyfileobj(response, handle)
 
 def install_rclone(progress=None) -> str:
-    """Pobiera rclone.exe do %LOCALAPPDATA%\\BackupTool\\rclone (raz)."""
+    """Downloads rclone.exe to %LOCALAPPDATA%\\BackupTool\\rclone, once"""
     existing = rclone_exe()
     if existing:
         return existing
@@ -92,7 +91,7 @@ def install_rclone(progress=None) -> str:
 
     try:
         _download(RCLONE_ZIP_URL, archive)
-    except Exception as exc:  # noqa: BLE001 - sieć bywa różna
+    except Exception as exc:  # noqa: BLE001 - the network fails in many ways
         raise CloudError(i18n.t("Could not download rclone: {error}", error=exc)) from exc
 
     try:
@@ -120,7 +119,7 @@ def install_rclone(progress=None) -> str:
     return exe
 
 def _hidden_kwargs() -> dict:
-    """Brak mrugającego okna konsoli przy każdym uruchomieniu rclone."""
+    """No console window flashing up on every rclone run"""
     if os.name != "nt":
         return {}
     info = subprocess.STARTUPINFO()
@@ -135,11 +134,7 @@ def _silent_remove(path: str) -> None:
         pass
 
 def _remove_partials(local_file: str) -> None:
-    """rclone pisze `<nazwa>.<hash>.partial`; po ubitym procesie zostaje taki trup.
-
-    Bez tego każde przerwane pobranie zostawia na dysku plik wielkości tego, co
-    zdążyło zlecieć, a użytkownik myśli, że kopia jest kompletna.
-    """
+    """Removes the .partial files a killed rclone left next to the target"""
     folder = os.path.dirname(local_file) or "."
     prefix = os.path.basename(local_file) + "."
     try:
@@ -189,7 +184,7 @@ def _write_conf(parser: configparser.ConfigParser) -> None:
         pass
 
 def remote_ready(provider: str) -> bool:
-    """Czy konto jest już zalogowane (jest sekcja z tokenem)."""
+    """True when the account is logged in, meaning a section with a token"""
     parser = _read_conf()
     name = REMOTE_NAMES.get(provider)
     if not name or not parser.has_section(name):
@@ -198,7 +193,7 @@ def remote_ready(provider: str) -> bool:
     return "refresh_token" in token or "access_token" in token
 
 def remote_account(provider: str) -> str:
-    """Login/e-mail zapisany przez rclone, jeśli jest (do podglądu w UI)."""
+    """Login or e-mail rclone stored, for the UI"""
     parser = _read_conf()
     name = REMOTE_NAMES.get(provider)
     if not name or not parser.has_section(name):
@@ -211,7 +206,7 @@ def remote_account(provider: str) -> str:
 
 def authorize(provider: str, client_id: str = "", client_secret: str = "",
               timeout: int = 300, on_status=None) -> None:
-    """Logowanie w przeglądarce; zapisuje token do rclone.conf."""
+    """Browser login; saves the token into rclone.conf"""
     if provider not in BACKENDS:
         raise CloudError(i18n.t("Unknown provider: {provider}", provider=provider))
     exe = install_rclone(on_status)
@@ -269,7 +264,7 @@ def _extract_token(output: str) -> dict | None:
     return None
 
 def forget(provider: str) -> None:
-    """Odlacza konto (usuwa sekcję z rclone.conf)."""
+    """Disconnects the account by dropping its section from rclone.conf"""
     parser = _read_conf()
     name = REMOTE_NAMES.get(provider, "")
     if name and parser.has_section(name):
@@ -278,7 +273,7 @@ def forget(provider: str) -> None:
     forget_state(provider)
 
 def test_remote(provider: str, timeout: int = 60) -> tuple:
-    """Sprawdza, czy token nadal działa. Zwraca (ok, komunikat)."""
+    """Checks whether the token still works -> (ok, message)"""
     state = token_state(provider, timeout=timeout, use_cache=False)
     if state == "ok":
         return True, "konto działa"
@@ -291,7 +286,7 @@ def test_remote(provider: str, timeout: int = 60) -> tuple:
     return False, i18n.t("The cloud did not answer in time.")
 
 def stored_client(provider: str) -> tuple:
-    """Client ID i secret z ostatniego łączenia — do odnowienia tokenu bez wklejania."""
+    """Client ID and secret from the last connect, for renewing without pasting"""
     parser = _read_conf()
     name = REMOTE_NAMES.get(provider, "")
     if not name or not parser.has_section(name):
@@ -300,7 +295,7 @@ def stored_client(provider: str) -> tuple:
             parser.get(name, "client_secret", fallback="").strip())
 
 def forget_state(provider: str = "") -> None:
-    """Zapomniany wynik sprawdzenia tokenu (po logowaniu, odnowieniu lub odłączeniu)."""
+    """Forgets the cached token check, after login, renewal or disconnect"""
     with _STATE_LOCK:
         if provider:
             _STATE_CACHE.pop(provider, None)
@@ -308,11 +303,7 @@ def forget_state(provider: str = "") -> None:
             _STATE_CACHE.clear()
 
 def token_state(provider: str, timeout: int = 30, use_cache: bool = True) -> str:
-    """Czy logowanie nadal działa: missing / ok / expired / client / offline.
-
-    Jedno `rclone about` (ok. 1–2 s). Wynik trzymamy chwilę w pamięci, żeby
-    otwarcie ustawień nie pytało chmury za każdym razem.
-    """
+    """Login state: missing / ok / expired / client / offline"""
     if provider not in REMOTE_NAMES or not remote_ready(provider):
         return "missing"
     now = time.monotonic()
@@ -346,23 +337,14 @@ def token_state(provider: str, timeout: int = 30, use_cache: bool = True) -> str
     return state
 
 def require_session(provider: str) -> str:
-    """Sprawdza sesję PRZED pakowaniem, żeby nie zjechać dysku i czasu na darmo.
-
-    Zwraca stan („ok"/„offline"/„missing"); gdy token padł, rzuca CloudAuthError,
-    który UI zamienia na przycisk „Odnów sesję" + automatyczne powtórzenie.
-    """
+    """Checks the session before packing, so disk and time are not wasted"""
     state = token_state(provider)
     if state in ("expired", "client"):
         raise CloudAuthError(_auth_message(provider, state))
     return state
 
 def reconnect(provider: str, on_status=None, timeout: int = 300) -> None:
-    """Odświeża logowanie TYM SAMYM client ID — bez wklejania klucza od nowa.
-
-    Token Google'a wygasa (7 dni, dopóki aplikacja jest w trybie „Testing"),
-    ale client_id i secret zostają w rclone.conf. Wystarczy powtórzyć samo
-    logowanie w przeglądarce — generowanie nowego klucza nie jest potrzebne.
-    """
+    """Renews the login with the same client ID, no key to paste again"""
     if provider not in BACKENDS:
         raise CloudError(i18n.t("Unknown provider: {provider}", provider=provider))
     client_id, secret = stored_client(provider)
@@ -378,7 +360,7 @@ def _env() -> dict:
     return env
 
 def _percent_from_json(line: str):
-    """Procent z linii statystyk rclone (bytes/totalBytes, potem pliki)."""
+    """Percentage from an rclone stats line (bytes, then files)"""
     try:
         payload = json.loads(line)
     except ValueError:
@@ -397,16 +379,14 @@ def _percent_from_json(line: str):
 def _split_lines(text: str) -> list:
     return [line.strip() for line in (text or "").splitlines() if line.strip()]
 
-# Rozpoznawanie problemów z logowaniem. rclone opakowuje `invalid_grant` w długi
-# tekst („couldn't find root directory ID: Get https://… couldn't fetch token:
-# invalid_grant…"), więc klasyfikujemy PO CAŁYM tekście, zanim go przytniemy —
-# inaczej przyczyna ląduje poza pierwszymi 300 znakami i komunikat kłamie.
+# rclone wraps invalid_grant in a long text and the cause sits past the first 300
+# chars, so the whole log is classified before it is trimmed for the message
 _AUTH_EXPIRED = ("invalid_grant", "token has been expired or revoked",
                  "couldn't fetch token", "token expired")
 _AUTH_CLIENT = ("invalid_client", "unauthorized_client")
 
 def _auth_problem(text: str) -> str:
-    """„expired" (token do odnowienia), „client" (zły client_id) albo ""."""
+    """Returns "expired", "client" or an empty string"""
     lowered = (text or "").lower()
     for marker in _AUTH_CLIENT:
         if marker in lowered:
@@ -423,12 +403,7 @@ def _auth_message(provider: str, problem: str) -> str:
                   "ID needed).", provider=PROVIDER_LABELS.get(provider, provider))
 
 def _error_from_lines(lines) -> str:
-    """Czytelny powód błędu z logu rclone.
-
-    Aplikacja woła rclone z `--use-json-log`, więc każda linia to JSON — bez
-    rozpakowania `msg` użytkownik dostawał surowy JSON, a przyczyna (np.
-    `invalid_grant`) lądowała poza pierwszymi 300 znakami.
-    """
+    """Readable reason from the rclone log"""
     important = []
     fallback = ""
     for line in lines:
@@ -477,18 +452,14 @@ def _first_error(result) -> str:
     return i18n.t("Unknown rclone error")
 
 def _remote_ref(provider: str, remote_dir: str, filename: str) -> str:
-    """Pełna referencja rclone do jednego pliku w chmurze (`dropbox:Backups/x.zip`)."""
+    """Full rclone reference to one cloud file, like dropbox:Backups/x.zip"""
     name = REMOTE_NAMES.get(provider, "")
     folder = (remote_dir or "").replace("\\", "/").strip("/ ")
     return f"{name}:{folder}/{filename}" if folder else f"{name}:{filename}"
 
 def remote_file(provider: str, remote_dir: str, filename: str,
                 timeout: int = 120) -> dict | None:
-    """Czy kopia jest w chmurze? Zwraca {name, size, modified} albo None.
-
-    Jeden `rclone lsjson --stat` (ok. 2 s na Google Drive) — nie pobiera nic,
-    więc nadaje się na sprawdzenie tuż przed kliknięciem „Pobierz”.
-    """
+    """True when the copy is in the cloud, {name, size, modified} or None"""
     exe = rclone_exe()
     if not exe:
         raise CloudError(i18n.t("Rclone is not installed."))
@@ -529,7 +500,7 @@ def remote_file(provider: str, remote_dir: str, filename: str,
 
 def download_file(local_file: str, provider: str, remote_dir: str, filename: str,
                   on_percent=None, should_stop=None) -> None:
-    """Pobiera jedną kopię z chmury na dysk (rclone `copyto`)."""
+    """Downloads one copy from the cloud with rclone copyto"""
     exe = rclone_exe()
     if not exe:
         raise CloudError(i18n.t("Rclone is not installed."))
@@ -551,7 +522,7 @@ def download_file(local_file: str, provider: str, remote_dir: str, filename: str
 
 def upload_file(local_file: str, provider: str, remote_dir: str,
                 on_status=None, on_percent=None, should_stop=None) -> None:
-    """Wysyła pojedynczy plik (ZIP) do chmury, raportując procent."""
+    """Uploads a single file, a ZIP, reporting progress"""
     exe = rclone_exe()
     name = REMOTE_NAMES.get(provider, "")
     if not exe or not name:
@@ -567,7 +538,7 @@ def upload_file(local_file: str, provider: str, remote_dir: str,
 
 def upload_dir(local_dir: str, provider: str, remote_dir: str,
                on_status=None, on_percent=None, should_stop=None) -> None:
-    """Wysyła folder backupu; rclone pomija pliki bez zmian."""
+    """Uploads the backup folder; rclone skips unchanged files"""
     exe = rclone_exe()
     name = REMOTE_NAMES.get(provider, "")
     if not exe or not name:
@@ -644,7 +615,7 @@ def _run_rclone(args: list, on_percent=None, should_stop=None,
 
 def prepare_upload(backup: dict, local_target: str, on_status=None,
                    on_percent=None, should_stop=None) -> bool:
-    """Wysyła gotowy backup do wybranej chmury. True = nic nie robiono."""
+    """Uploads a finished backup. True means nothing was done"""
     cloud = backup.get("cloud") or {}
     provider = cloud.get("provider", "none")
     if provider in ("", "none", None):

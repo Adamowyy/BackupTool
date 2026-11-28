@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BackupTool — logika: stan aplikacji, wykrywanie archiwów, kopiowanie i ZIP."""
+"""BackupTool logic: app state, archive detection, copying and ZIP"""
 
 from __future__ import annotations
 
@@ -40,17 +40,17 @@ _COMPOUND_EXTS = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz")
 _ILLEGAL_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 class BackupError(Exception):
-    """Błąd, który użytkownik powinien zobaczyć jako komunikat."""
+    """Error the user should see as a message"""
 
 class Cancelled(BackupError):
-    """Użytkownik przerwał kopiowanie."""
+    """The user cancelled the copy"""
 
 def now_iso() -> str:
-    """Znacznik czasu w formacie ISO (bez strefy, wystarcza lokalnie)."""
+    """ISO timestamp, local, no zone: enough here"""
     return datetime.datetime.now().isoformat(timespec="seconds")
 
 def is_archive(path: str) -> bool:
-    """Czy plik jest już paczką (.zip, .rar, .7z, .tar.gz, ...)."""
+    """True when the file is already a package (.zip, .rar, .7z, .tar.gz)"""
     if not path:
         return False
     name = os.path.basename(path).lower()
@@ -60,15 +60,15 @@ def is_archive(path: str) -> bool:
     return os.path.splitext(name)[1] in ARCHIVE_EXTS
 
 def source_kind(path: str) -> str:
-    """"folder" albo "file" — do wyświetlania w liście źródeł."""
+    """"folder" or "file", for the source list"""
     return "folder" if path and os.path.isdir(path) else "file"
 
 def zip_available(sources) -> bool:
-    """Czy dla tych źródeł można włączyć pakowanie do ZIP."""
+    """True when these sources can be packed into a ZIP"""
     return any(s and not is_archive(s) for s in (sources or []))
 
 def normalize_app_data(raw) -> dict:
-    """Ustawienia danych aplikacji (Hermes / Obsidian + tryb pamięci)."""
+    """App data settings: Hermes or Obsidian, plus the memory mode"""
     data = dict(APP_DATA_DEFAULT)
     if isinstance(raw, dict):
         data["hermes"] = bool(raw.get("hermes"))
@@ -86,17 +86,13 @@ def memory_mode(backup: dict) -> str:
     return normalize_app_data(backup.get("app_data"))["memory"]
 
 def zip_available_for(backup: dict) -> bool:
-    """ZIP dla całego backupu — dane aplikacji to zawsze pliki, nie paczki."""
+    """ZIP for the whole backup: app data is always files, never packages"""
     if app_data_enabled(backup):
         return True
     return zip_available(backup.get("sources") or [])
 
 def normalize_cloud(raw) -> dict:
-    """Cel zapisu plus folder zapamiętany osobno dla każdej chmury.
-
-    Przełączanie Lokalnie / Dropbox / Google Drive nie kasuje wpisanych folderów,
-    więc powrót do chmury odtwarza to, co było tam ustawione.
-    """
+    """Save target plus the folder remembered for each cloud"""
     data = {"provider": "none", "path": "", "paths": {}}
     if not isinstance(raw, dict):
         return data
@@ -117,7 +113,7 @@ def normalize_cloud(raw) -> dict:
 
     path = str(raw.get("path") or "").strip(" /\\")
     if provider != "none" and ("path" in raw or provider not in paths):
-        # Jawne „path” wygrywa, więc wyczyszczone pole nie odrasta ze starej wartości.
+        # An explicit "path" wins, so a cleared field does not grow back from an old value
         paths[provider] = path
 
     data["provider"] = provider
@@ -126,15 +122,11 @@ def normalize_cloud(raw) -> dict:
     return data
 
 def cloud_path_for(backup: dict, provider: str) -> str:
-    """Folder zapamiętany dla wskazanej chmury (nawet gdy aktywna jest inna)."""
+    """Folder remembered for that cloud, even while another one is active"""
     return normalize_cloud(backup.get("cloud"))["paths"].get(provider, "")
 
 def switch_cloud(raw, provider: str) -> dict:
-    """Zmiana trybu (Lokalnie / Dropbox / Google Drive) z pamięcią folderów.
-
-    Bieżący folder trafia do mapy pod swoją chmurę, a nowa chmura dostaje ten,
-    który miała zapisany wcześniej, więc przełączanie niczego nie kasuje.
-    """
+    """Mode change (Local / Dropbox / Google Drive) that keeps every folder"""
     data = normalize_cloud(raw)
     if provider not in CLOUD_PROVIDERS:
         provider = "none"
@@ -149,12 +141,12 @@ def cloud_provider(backup: dict) -> str:
     return normalize_cloud(backup.get("cloud"))["provider"]
 
 def cloud_remote_dir(backup: dict) -> str:
-    """Folder w chmurze; domyślnie BackupTool/<nazwa>."""
+    """Folder in the cloud, BackupTool/<name> by default"""
     path = (normalize_cloud(backup.get("cloud"))["path"] or "").strip()
     return path.replace("\\", "/").strip("/")
 
 def staging_root() -> str:
-    """Tymczasowy folder na kopię, zanim poleci do chmury."""
+    """Temp folder for the copy before it goes to the cloud"""
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     return os.path.join(base, APP_DIR_NAME, "staging")
 
@@ -189,12 +181,12 @@ def _cache_size(path) -> int:
 
 
 def cache_usage() -> int:
-    """Ile miejsca zajmują mapy i staging (bajty)."""
+    """Bytes held by maps and staging"""
     return _cache_size(staging_root()) + _cache_size(manifest_root())
 
 
 def purge_stale(keep_ids, older_than_days=0, include_active=False) -> tuple:
-    """Mapy i staging po backupach spoza listy. Zwraca (usunięte wpisy, bajty)."""
+    """Maps and staging of backups off the list -> (removed entries, bytes)"""
     keep = set() if include_active else {
         re.sub(r"[^A-Za-z0-9_.-]", "_", str(item or ""))[:32] for item in keep_ids}
     cutoff = time.time() - older_than_days * 86400
@@ -233,7 +225,7 @@ def purge_stale(keep_ids, older_than_days=0, include_active=False) -> tuple:
 
 
 def load_manifest(backup: dict, archive: str):
-    """Mapa plików z poprzedniego przebiegu; None, gdy nie pasuje do archiwum."""
+    """File map of the previous run, None when it does not match the archive"""
     try:
         with gzip.open(manifest_path(backup), "rt", encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -270,7 +262,7 @@ def save_manifest(backup: dict, archive: str, entries: dict) -> None:
         _silent_remove(tmp)
 
 def _cleanup_parts(folder: str) -> None:
-    """Same niedokończone pliki; gotowe archiwum zostaje jako baza dla przyrostu."""
+    """Only unfinished files; a finished archive stays as the base for the diff"""
     try:
         for name in os.listdir(folder):
             if name.endswith(TMP_SUFFIX):
@@ -279,13 +271,13 @@ def _cleanup_parts(folder: str) -> None:
         pass
 
 def use_zip_for(backup: dict) -> bool:
-    """Chmura zawsze dostaje jeden plik ZIP — folder to tysiące zapytań i limity API."""
+    """The cloud gets one ZIP: a folder means thousands of requests and API limits"""
     if cloud_provider(backup) != "none":
         return True
     return bool(backup.get("use_zip")) and zip_available_for(backup)
 
 def display_target(backup: dict) -> str:
-    """Czytelny cel zapisu: ścieżka lokalna albo Dropbox: BackupTool/nazwa.zip."""
+    """Readable target: a local path or Dropbox: BackupTool/name.zip"""
     provider = cloud_provider(backup)
     if provider == "none":
         return target_path(backup)
@@ -295,14 +287,14 @@ def display_target(backup: dict) -> str:
     return f"{label}  →  {folder}/{leaf}" if folder else f"{label}  →  {leaf}"
 
 def sanitize_name(name: str) -> str:
-    """Nazwa backupu przerobiona na poprawną nazwę pliku/folderu."""
+    """Backup name turned into a valid file or folder name"""
     cleaned = _ILLEGAL_CHARS.sub("-", (name or "").strip())
     cleaned = cleaned.strip(" .")
     cleaned = re.sub(r"\s+", " ", cleaned)
     return cleaned or "Backup"
 
 def human_size(num) -> str:
-    """48,2 MB — z przecinkiem, po polsku."""
+    """48,2 MB, with the comma the Polish locale uses"""
     if num is None:
         return "—"
     value = float(num)
@@ -319,7 +311,7 @@ def human_size(num) -> str:
     return text + " " + units[index]
 
 def age_days(iso: str):
-    """Ile dni kalendarzowych minęło od ISO albo None, gdy data jest zła."""
+    """Whole days since an ISO date, None when the date is bad"""
     if not iso:
         return None
     try:
@@ -329,7 +321,7 @@ def age_days(iso: str):
     return (datetime.datetime.now().date() - moment.date()).days
 
 def human_when(iso: str) -> str:
-    """"dziś 20:41" / "wczoraj 09:12" / "3 dni temu" / data."""
+    """'today 20:41' / 'yesterday 09:12' / '3 days ago', or the date"""
     if not iso:
         return "—"
     try:
@@ -346,7 +338,7 @@ def human_when(iso: str) -> str:
     return f"{moment:%d.%m.%Y %H:%M}"
 
 def default_state_path() -> str:
-    """%APPDATA%\\BackupTool\\backups.json (albo $BACKUPTOOL_STATE dla testów)."""
+    """%APPDATA%\\BackupTool\\backups.json, or $BACKUPTOOL_STATE in tests"""
     override = os.environ.get("BACKUPTOOL_STATE")
     if override:
         return override
@@ -374,13 +366,13 @@ def _normalize_backup(raw) -> dict:
     }
 
 def normalize_backups(raw) -> list:
-    """Lista wpisów z surowych danych JSON, wspólna dla stanu i pliku listy."""
+    """Entries from raw JSON, shared by the state file and the list file"""
     if not isinstance(raw, list):
         return []
     return [_normalize_backup(item) for item in raw if isinstance(item, dict)]
 
 def load_state(path: str | None = None) -> dict:
-    """Wczytuje zapisane backupy; uszkodzony plik nie wywala aplikacji."""
+    """Loads saved backups; a broken file must not take the app down"""
     path = path or default_state_path()
     state = default_state()
     try:
@@ -396,7 +388,7 @@ def load_state(path: str | None = None) -> dict:
     return state
 
 def save_state(state: dict, path: str | None = None) -> None:
-    """Zapis atomowy — brak wpół zapisanego pliku stanu po awarii."""
+    """Atomic write, so a crash leaves no half-written state file"""
     path = path or default_state_path()
     folder = os.path.dirname(path)
     if folder:
@@ -416,7 +408,7 @@ def save_state(state: dict, path: str | None = None) -> None:
 
 def new_backup(name: str = "", sources=None, destination: str = "",
                use_zip: bool = True, app_data=None, cloud_settings=None) -> dict:
-    """Nowy wpis backupu (jeszcze niezapisany)."""
+    """New backup entry, not saved yet"""
     return {
         "id": uuid.uuid4().hex,
         "name": name or "",
@@ -436,7 +428,7 @@ def get_backup(state: dict, backup_id: str):
     return None
 
 def put_backup(state: dict, backup: dict) -> None:
-    """Dodaje albo podmienia backup o tym samym id."""
+    """Adds a backup or replaces the one with the same id"""
     backups = state.setdefault("backups", [])
     for index, existing in enumerate(backups):
         if existing.get("id") == backup.get("id"):
@@ -453,7 +445,7 @@ def remove_backup(state: dict, backup_id: str) -> bool:
     return False
 
 def duplicate_name(state: dict, name: str, exclude_id: str = "") -> bool:
-    """Czy nazwa jest już zajęta przez inny backup (bez względu na wielkość liter)."""
+    """True when another backup already uses the name, ignoring case"""
     needle = (name or "").strip().casefold()
     if not needle:
         return False
@@ -465,7 +457,7 @@ def duplicate_name(state: dict, name: str, exclude_id: str = "") -> bool:
     return False
 
 def _path_inside(child: str, parent: str) -> bool:
-    """Czy child leży w parent (albo jest tym samym folderem)."""
+    """True when child sits inside parent, or is the same folder"""
     try:
         child_abs = os.path.normcase(os.path.abspath(child))
         parent_abs = os.path.normcase(os.path.abspath(parent))
@@ -474,23 +466,19 @@ def _path_inside(child: str, parent: str) -> bool:
     return child_abs == parent_abs or child_abs.startswith(parent_abs + os.sep)
 
 def missing_sources(backup: dict) -> list:
-    """Źródła zapisane w backupie, których nie ma teraz na dysku.
-
-    Po przywróceniu listy na innym komputerze ścieżki mogą nie istnieć,
-    wtedy wiersz pokazuje „Wymaga konfiguracji” zamiast błędu po kliknięciu Start.
-    """
+    """Sources the backup lists that are gone from disk"""
     return [source for source in (backup.get("sources") or [])
             if source and not os.path.exists(source)]
 
 def _drive_available(path: str) -> bool:
-    """Czy dysk z tej ścieżki jest podłączony (D:\\ znika po restarcie na innym PC)."""
+    """True when the drive in that path is attached, D: is gone after a reboot elsewhere"""
     drive, _ = os.path.splitdrive(os.path.abspath(path))
     if not drive:
         return True
     return os.path.exists(drive + os.sep)
 
 def setup_problem(backup: dict):
-    """Co trzeba poprawić, żeby backup ruszył, albo None, gdy wszystko gra."""
+    """What has to be fixed before the backup runs, or None"""
     missing = missing_sources(backup)
     if missing:
         return i18n.t("Source not found: {path}", path=missing[0])
@@ -512,7 +500,7 @@ def setup_problem(backup: dict):
     return None
 
 def validate_backup(backup: dict, state: dict | None = None, detection=None):
-    """Zwraca komunikat błędu albo None, gdy backup można zapisać/uruchomić."""
+    """Error message, or None when this backup can be saved and run"""
     name = (backup.get("name") or "").strip()
     if not name:
         return i18n.t("Name your backup.")
@@ -571,7 +559,7 @@ def validate_backup(backup: dict, state: dict | None = None, detection=None):
     return None
 
 def target_path(backup: dict) -> str:
-    """Dokładna ścieżka, którą tworzy/nadpisuje backup (dla chmury: staging)."""
+    """Exact path this backup writes, staging for a cloud target"""
     name = sanitize_name(backup.get("name") or "Backup")
     if cloud_provider(backup) != "none":
         base = staging_path(backup)
@@ -582,7 +570,7 @@ def target_path(backup: dict) -> str:
     return os.path.join(destination, name)
 
 def _unique_top_names(sources) -> list:
-    """Nazwy najwyższego poziomu bez kolizji (dwa foldery "A" -> "A", "A (2)")."""
+    """Top-level names without clashes, two folders "A" give "A" and "A (2)"""
     used = {}
     result = []
     for source in sources:
@@ -594,7 +582,7 @@ def _unique_top_names(sources) -> list:
     return result
 
 def _stat_of(path: str):
-    """(rozmiar, mtime_ns) z jednego wywołania — po tym mapa rozpoznaje zmiany."""
+    """(size, mtime_ns) from one stat, which is how the map spots changes"""
     try:
         st = os.stat(path)
         return st.st_size, st.st_mtime_ns
@@ -602,7 +590,7 @@ def _stat_of(path: str):
         return 0, 0
 
 def _matches_skip(name: str, patterns) -> bool:
-    """Wzorce: dokładna nazwa albo "*.rozszerzenie"."""
+    """Patterns: an exact name or a *.ext glob"""
     lowered = name.lower()
     for pattern in patterns or ():
         if pattern.startswith("*."):
@@ -613,12 +601,12 @@ def _matches_skip(name: str, patterns) -> bool:
     return False
 
 def _matches_suffix(name: str, suffixes) -> bool:
-    """Końcówki plików: ".db-wal", ".lock" itd."""
+    """File endings: ".db-wal", ".lock" and so on"""
     lowered = name.lower()
     return any(lowered.endswith(suffix.lower()) for suffix in (suffixes or ()))
 
 def manual_specs(sources) -> list:
-    """Ręcznie dodane źródła jako specyfikacje do zebrania plików."""
+    """Manually added sources as specs to collect"""
     specs = []
     for source in sources:
         source = os.path.normpath(source)
@@ -677,7 +665,7 @@ def _walk_spec(spec: dict, label: str, entries: list, report=None) -> None:
             _walk_dir(full, os.path.join(label, name), spec, entries, report)
 
 def collect_spec_entries(specs, progress=None) -> list:
-    """[(plik, nazwa_w_backupie, rozmiar, mtime_ns)] z listy specyfikacji."""
+    """[(file, name in backup, size, mtime_ns)] from a list of specs"""
     entries = []
     report = (lambda: progress(len(entries))) if progress else None
     for spec, label in zip(specs, _unique_labels(specs)):
@@ -690,11 +678,11 @@ def collect_spec_entries(specs, progress=None) -> list:
     return entries
 
 def collect_entries(sources) -> list:
-    """Zawartość ręcznie wybranych źródeł (zachowane dla testów i zgodności)."""
+    """Content of the hand-picked sources, kept for tests and compatibility"""
     return collect_spec_entries(manual_specs(sources))
 
 def resolve_specs(backup: dict, detection=None) -> list:
-    """Wszystko, co realnie wejdzie do backupu: ręczne źródła + dane aplikacji."""
+    """Everything that goes into the backup: manual sources plus app data"""
     specs = manual_specs([s for s in (backup.get("sources") or []) if s])
     data = normalize_app_data(backup.get("app_data"))
     if not (data["hermes"] or data["obsidian"]):
@@ -729,7 +717,7 @@ def _is_sqlite(path: str) -> bool:
 
 @contextlib.contextmanager
 def _readable_source(path: str):
-    """Dla bazy SQLite w użyciu oddaje spójną migawkę (backup API), nie plik na żywo."""
+    """A live SQLite database is read through the backup API, not as a file"""
     snapshot = None
     if path.lower().endswith(".db") and _is_sqlite(path):
         try:
@@ -759,7 +747,7 @@ def _silent_remove(path: str) -> None:
         pass
 
 def _dos_datetime(stamp) -> tuple:
-    """(time, date) w formacie ZIP z krotki time.localtime()."""
+    """(time, date) in the ZIP format, from a time.localtime() tuple"""
     year, month, day, hour, minute, second = stamp[:6]
     if year < 1980:
         year, month, day = 1980, 1, 1
@@ -767,7 +755,7 @@ def _dos_datetime(stamp) -> tuple:
             (year - 1980) << 9 | month << 5 | day)
 
 class _ZipWriter:
-    """Zapis ZIP bez zipfile — pozwala wstawić gotowe, już skompresowane wpisy."""
+    """Writes a ZIP without zipfile, so ready-compressed entries can be inserted"""
 
     UTF8_FLAG = 0x800
 
@@ -778,7 +766,7 @@ class _ZipWriter:
         self.count = 0
 
     def add(self, name, stamp, crc, csize, usize, method, payload) -> None:
-        # ZIP64 per wpis to osobna robota — powyżej 4 GB wolimy pełny backup.
+        # ZIP64 per entry is extra work, above 4 GB a full backup is simpler
         if usize > 0xFFFFFFFF or csize > 0xFFFFFFFF or self.offset > 0xFFFFFFFF:
             raise BackupError(i18n.t("File too large for the fast path."))
         raw_name = name.encode("utf-8")
@@ -803,7 +791,7 @@ class _ZipWriter:
             self.handle.write(raw_name)
             self.offset += 46 + len(raw_name)
         cd_size = self.offset - cd_start
-        # Ponad 65 535 wpisów (PZ ma 251 tys.) wymaga końcówki ZIP64.
+        # Above 65,535 entries, PZ has 251k, a ZIP64 tail is required
         if self.count >= 0xFFFF or cd_start >= 0xFFFFFFFF:
             z64_at = self.offset
             self.handle.write(struct.pack("<IQHHIIQQQQ", 0x06064B50, 44, 45, 45, 0, 0,
@@ -816,7 +804,7 @@ class _ZipWriter:
                                       size, offset, 0))
 
 def _raw_member(source, info) -> bytes:
-    """Surowe, już skompresowane bajty wpisu z poprzedniego archiwum."""
+    """Raw, already compressed bytes of an entry from the previous archive"""
     source.seek(info.header_offset)
     header = source.read(30)
     if len(header) != 30:
@@ -832,7 +820,7 @@ def _raw_member(source, info) -> bytes:
     return payload
 
 def _compress_data(data: bytes, method: int) -> tuple:
-    """(crc, bajty, rozmiar_oryginalu) — deflate albo store."""
+    """(crc, bytes, original size), deflate or store"""
     crc = zlib.crc32(data) & 0xFFFFFFFF
     if method == zipfile.ZIP_STORED:
         return crc, data, len(data)
@@ -844,7 +832,7 @@ def _compress_file(path: str, method: int) -> tuple:
         return _compress_data(handle.read(), method)
 
 def _archive_is_sane(path: str, expected_count: int) -> bool:
-    """CRC każdego wpisu — zanim podmienimy archiwum."""
+    """CRC of every entry, before the archive is replaced"""
     try:
         with zipfile.ZipFile(path) as archive:
             if len(archive.infolist()) != expected_count:
@@ -855,10 +843,7 @@ def _archive_is_sane(path: str, expected_count: int) -> bool:
 
 def _incremental_zip(target: str, entries, backup: dict, progress=None,
                      cancelled=None):
-    """Przebudowa ZIP z poprzedniego archiwum: niezmienione wpisy bez rekompresji.
-
-    Zwraca (liczba_plików, mapa) albo None — wtedy trzeba zrobić pełny backup.
-    """
+    """Rebuilds the ZIP from the old archive, unchanged entries not recompressed"""
     if not os.path.isfile(target):
         return None
     manifest = load_manifest(backup, target)
@@ -873,14 +858,22 @@ def _incremental_zip(target: str, entries, backup: dict, progress=None,
         with open(target, "rb") as source, open(tmp, "wb") as handle:
             writer = _ZipWriter(handle)
             new_map = {}
-            for position, (path, arcname, size, mtime_ns) in enumerate(entries, 1):
+
+            def cached(info, entry, size, mtime_ns):
+                return (info is not None and entry is not None
+                        and int(entry[0]) == size and int(entry[1]) == mtime_ns
+                        and info.file_size == size)
+
+            plan = []
+            for _path, arcname, size, mtime_ns in entries:
+                name = arcname.replace(os.sep, "/")
+                plan.append(cached(index.get(name), manifest.get(name), size, mtime_ns))
+            total_changed = plan.count(False)
+            changed_done = 0
+            for (path, arcname, size, mtime_ns), unchanged in zip(entries, plan):
                 _check_cancel(cancelled)
                 name = arcname.replace(os.sep, "/")
                 info = index.get(name)
-                cached = manifest.get(name)
-                unchanged = (info is not None and cached is not None
-                             and int(cached[0]) == size and int(cached[1]) == mtime_ns
-                             and info.file_size == size)
                 if unchanged:
                     payload = _raw_member(source, info)
                     stamp = (info.date_time + (0, 0, 0))[:6]
@@ -896,9 +889,10 @@ def _incremental_zip(target: str, entries, backup: dict, progress=None,
                         stamp = time.localtime(stat.st_mtime)
                         crc, payload, original = _compress_file(readable, method)
                     writer.add(name, stamp, crc, len(payload), original, method, payload)
+                    changed_done += 1
+                    if progress and total_changed:
+                        progress(changed_done, total_changed, "changed")
                 new_map[name] = [size, mtime_ns]
-                if progress:
-                    progress(position, len(entries), arcname)
             writer.close()
         if writer.count != len(entries) or not _archive_is_sane(tmp, len(entries)):
             _silent_remove(tmp)
@@ -913,7 +907,7 @@ def _incremental_zip(target: str, entries, backup: dict, progress=None,
         raise
 
 def _write_zip(target: str, entries, progress=None, cancelled=None):
-    """Pełne archiwum od zera. Zwraca (liczba_plików, mapa plików)."""
+    """Full archive from scratch -> (file count, file map)"""
     tmp = target + TMP_SUFFIX
     done = 0
     manifest = {}
@@ -940,7 +934,7 @@ def _write_zip(target: str, entries, progress=None, cancelled=None):
         raise
 
 def _archive_matches(target: str, entries, manifest) -> bool:
-    """Czy archiwum i mapa dokładnie odpowiadają temu, co leży na dysku."""
+    """True when the archive and the map match exactly what is on disk"""
     if not manifest or not os.path.isfile(target):
         return False
     try:
@@ -965,10 +959,7 @@ def _archive_matches(target: str, entries, manifest) -> bool:
 
 def _sync_archive(backup: dict, target: str, entries, progress=None,
                   cancelled=None) -> tuple:
-    """ZIP: nic się nie zmieniło? / przyrost z poprzedniego archiwum / pełny zapis.
-
-    Zwraca (liczba_plików, czy_trzeba_wysyłać).
-    """
+    """Nothing changed, a diff from the old archive, or a full write"""
     manifest = load_manifest(backup, target)
     if _archive_matches(target, entries, manifest):
         return len(entries), False
@@ -995,7 +986,7 @@ def _copy_files(target: str, entries, progress=None, cancelled=None) -> int:
     return done
 
 def run_backup(backup: dict, progress=None, cancelled=None, detection=None) -> dict:
-    """Wykonuje backup i zwraca wynik — nigdy nie rzuca wyjątkiem."""
+    """Runs a backup and returns the result, never raises"""
     result = {"ok": False, "cancelled": False, "target": "", "files": 0,
               "bytes": 0, "seconds": 0.0, "message": "", "at": now_iso(),
               "needs_reauth": False}
@@ -1008,8 +999,7 @@ def run_backup(backup: dict, progress=None, cancelled=None, detection=None) -> d
         use_zip = use_zip_for(backup)
         target = target_path(dict(backup, use_zip=use_zip))
         provider = cloud_provider(backup)
-        # Sesja sprawdzona PRZED pakowaniem: wygasły token nie ma sensu
-        # kosztować minut zipowania, a UI od razu pokazuje „Odnów sesję".
+        # Session checked before packing: an expired token must not cost minutes of zipping
         if provider != "none":
             cloud.require_session(provider)
         result["target"] = display_target(dict(backup, use_zip=use_zip))             if provider != "none" else target
@@ -1027,7 +1017,7 @@ def run_backup(backup: dict, progress=None, cancelled=None, detection=None) -> d
             progress=(lambda found: progress(found, expected, "scan")) if progress else None)
         result["bytes"] = sum(item[2] for item in entries)
         if progress:
-            progress(0, len(entries), "")
+            progress(0, 0 if use_zip else len(entries), "")
         needs_upload = True
         if use_zip:
             result["files"], needs_upload = _sync_archive(backup, target, entries,
@@ -1054,23 +1044,22 @@ def run_backup(backup: dict, progress=None, cancelled=None, detection=None) -> d
         result["cancelled"] = True
         result["message"] = i18n.t("Stopped")
     except cloud.CloudAuthError as exc:
-        # Sesja padła (Google: 7 dni w trybie Testing) — jedno kliknięcie ją
-        # odnowi tym samym client ID, a kopia pójdzie ponownie.
+        # Session expired (Google: 7 days in Testing); one click renews and the copy retries
         result["needs_reauth"] = True
         result["message"] = str(exc) or exc.__class__.__name__
     except (BackupError, OSError, zipfile.BadZipFile, shutil.Error,
             cloud.CloudError) as exc:
         result["message"] = str(exc) or exc.__class__.__name__
-    except Exception as exc:  # noqa: BLE001 - wynik zawsze wraca do UI
+    except Exception as exc:  # noqa: BLE001 - the result always goes back to the UI
         result["message"] = f"{exc.__class__.__name__}: {exc}"
     if cloud_provider(backup) != "none":
-        # Gotowe archiwum zostaje jako baza dla następnego przebiegu przyrostowego.
+        # The finished archive stays as the base for the next diff run
         _cleanup_parts(staging_path(backup))
     result["seconds"] = round(time.perf_counter() - started, 1)
     return result
 
 def apply_result(backup: dict, result: dict) -> dict:
-    """Zapisuje wynik w wpisie backupu (to ląduje w pliku stanu)."""
+    """Stores the result in the backup entry, which lands in the state file"""
     backup["last_run"] = {
         "at": result.get("at") or now_iso(),
         "ok": bool(result.get("ok")),

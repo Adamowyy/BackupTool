@@ -57,7 +57,7 @@ F_MUTED = ("Segoe UI", 11)
 F_BADGE = ("Segoe UI", 11, "bold")
 F_BUTTON = ("Segoe UI", 13, "bold")
 
-# Plakietka świeżości: zielona do 2 tygodni, pomarańczowa do miesiąca, potem czerwona.
+# Freshness badge: green to 2 weeks, amber to a month, red after that
 BADGE_FRESH_DAYS = 14
 BADGE_STALE_DAYS = 30
 
@@ -106,7 +106,7 @@ PROGRESS_INTERVAL = 0.2
 PROGRESS_PER_TICK = 24
 
 def progress_sender(backup_id, put, interval=PROGRESS_INTERVAL):
-    """Postęp do UI z limitem: 250 tys. plików inaczej zamraża okno na kwadranse."""
+    """Progress to the UI, throttled: 250k files would freeze the window for ages"""
     last = 0.0
 
     def send(done, total, label):
@@ -121,7 +121,7 @@ def progress_sender(backup_id, put, interval=PROGRESS_INTERVAL):
     return send
 
 def _patch_ctk_clicks():
-    """CTk 6.0 woła command tylko po <Enter>; bez ruchu myszy kliknięcia giną."""
+    """CTk 6.0 fires command only after <Enter>, so a click without mouse motion is lost"""
     def on_release(button, event=None):
         if button._state == "disabled" or button._command is None:
             return
@@ -193,7 +193,7 @@ class BackupApp:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _report_failed_update(self):
-        """Poprzednia podmiana wróciła do starej wersji - powiedz o tym raz."""
+        """The last swap rolled back to the old build, so say it once"""
         failed = updater.update_failed_version()
         if not failed:
             return
@@ -427,8 +427,7 @@ class BackupApp:
                 corner_radius=9, font=F_BUTTON)
             btn_start.pack(side="right")
         elif not running and (backup.get("last_run") or {}).get("needs_reauth"):
-            # Sesja chmury padła (Google: 7 dni w trybie Testing) — jedno
-            # kliknięcie odnawia ją i od razu powtarza ten backup.
+            # Cloud session expired (Google: 7 days in Testing); one click renews and retries
             btn_start = make_button(
                 actions, i18n.t("Renew session"),
                 lambda bid=backup["id"]: self._renew_session(bid),
@@ -438,8 +437,7 @@ class BackupApp:
                 corner_radius=9, font=F_BUTTON)
             btn_start.pack(side="right")
         elif problem and not running:
-            # Po przywróceniu listy na innym komputerze źródło może nie istnieć,
-            # więc zamiast błędu po Start wiersz prowadzi do ustawień.
+            # The source may be gone after restoring a list elsewhere, so the row opens settings
             btn_start = make_button(
                 actions, i18n.t("Set up"),
                 lambda bid=backup["id"], reason=problem: self._fix_backup(bid, reason),
@@ -463,7 +461,7 @@ class BackupApp:
                     width=112, height=34, fg_color="transparent", hover_color=CARD_SEL,
                     text_color=MUTED, border_width=1, border_color=BORDER,
                     corner_radius=9, font=F_SMALL).pack(side="right", padx=(0, 8))
-        # Pobieranie ma sens tylko dla celu w chmurze — lokalna kopia leży na dysku.
+        # Downloads only make sense for a cloud target, a local copy is already on disk
         if core.cloud_provider(backup) != "none":
             btn_down = make_button(actions, i18n.t("⇣  Download"),
                                    lambda bid=backup["id"]: self._download_from_cloud(bid),
@@ -526,8 +524,7 @@ class BackupApp:
             return (i18n.t("Stopped"), CARD_SEL, WARN_TEXT)
         if last.get("ok"):
             when = core.human_when(last.get("at"))
-            # "Gotowe" ma sens tylko tuż po przebiegu w tej sesji; po restarcie
-            # zostaje sama data, żeby plakietka nie sugerowała świeżego kopiowania.
+            # "Done" only fits a run from this session, after a restart just the date stays
             text = (f"{i18n.t('Ready')} · {when}"
                     if backup["id"] in self._ready_this_session else when)
             return (text, *self._age_colors(last.get("at")))
@@ -577,7 +574,7 @@ class BackupApp:
         BackupDialog(self)
 
     def _fix_backup(self, backup_id, reason=""):
-        """Czerwony „Konfiguruj”: pokaż powód i otwórz ustawienia tego backupu."""
+        """Red "Configure": show the reason and open the settings of that backup"""
         if reason:
             self._set_status(reason, WARN_TEXT)
         self._edit_backup(backup_id)
@@ -656,7 +653,7 @@ class BackupApp:
         self._start_run(ids[0], from_batch=True)
 
     def _enqueue(self, backup_id, quiet=False):
-        """Dopisuje backup do kolejki trwającej serii (albo ją otwiera)."""
+        """Appends a backup to the queue of the running series, or opens one"""
         if backup_id == self._running_id or backup_id in self._batch_queue:
             return False
         backup = core.get_backup(self.state, backup_id)
@@ -669,7 +666,7 @@ class BackupApp:
                                  WARN_TEXT)
             return False
         self._batch_queue.append(backup_id)
-        # Prąd + kolejka: licznik serii musi objąć też przebieg, który już leci.
+        # Power and queue: the series counter must include the run already in flight
         self._batch_total = (self._batch_total or 1) + 1
         self._refresh_list()
         if not quiet:
@@ -702,11 +699,11 @@ class BackupApp:
     def _start_run(self, backup_id, from_batch=False):
         if self._running_id:
             if not from_batch and backup_id != self._running_id:
-                # Start na innym wierszu w trakcie przebiegu = dopisz do kolejki.
+                # Start on another row during a run just appends to the queue
                 self._enqueue(backup_id)
             return
         if self._downloading:
-            # Jeden pasek postępu i jedno rclone naraz — dokończ pobieranie.
+            # One progress bar and one rclone at a time, so finish the download first
             self._set_status(i18n.t("Finish the current download first."), WARN_TEXT)
             return
         backup = core.get_backup(self.state, backup_id)
@@ -821,6 +818,13 @@ class BackupApp:
                 self.progress_bar.start()
                 text = f"{i18n.t('Scanning files…')}  {done}"
             self.lbl_progress.configure(text=str(done))
+        elif (label or "") == "changed":
+            if str(self.progress_bar.cget("mode")) != "determinate":
+                self.progress_bar.stop()
+                self.progress_bar.configure(mode="determinate")
+            self.progress_bar.set(min(1.0, done / total) if total else 0)
+            self.lbl_progress.configure(text=f"{done} / {total}")
+            text = f"{i18n.t('Changed files…')}  {done} / {total}"
         elif total <= 0:
             if str(self.progress_bar.cget("mode")) != "indeterminate":
                 self.progress_bar.configure(mode="indeterminate")
@@ -907,9 +911,9 @@ class BackupApp:
                 return
             self._batch_next()
 
-    # ---- odnawianie sesji chmury ----------------------------------------
+    # renewing the cloud session
     def _renew_session(self, backup_id):
-        """Odnowienie sesji jedną zgodą w przeglądarce + powtórka backupu."""
+        """Renews the session with one browser consent and repeats the backup"""
         if self._running_id or self._downloading:
             self._set_status(i18n.t("Finish the current run first."), WARN_TEXT)
             return
@@ -930,7 +934,7 @@ class BackupApp:
     def _renew_worker(self, backup, provider):
         try:
             cloud.reconnect(provider)
-        except Exception as exc:  # noqa: BLE001 - komunikat do statusu
+        except Exception as exc:  # noqa: BLE001 - message goes to the status line
             self._queue.put(("renew_failed", (backup["id"], str(exc))))
             return
         self._queue.put(("renewed", (backup["id"], backup.get("name", ""))))
@@ -954,9 +958,9 @@ class BackupApp:
         self._set_status(f"{i18n.t('Could not renew the session')}: {message}",
                          ERR_TEXT)
 
-    # ---- pobieranie kopii z chmury -------------------------------------
+    # downloading a copy from the cloud
     def _download_from_cloud(self, backup_id):
-        """Krok 1: sprawdź, czy kopia jest w chmurze (nic nie pobiera)."""
+        """Step 1: is the copy in the cloud? Nothing is downloaded yet"""
         if self._running_id or self._downloading:
             self._set_status(i18n.t("Finish the current run first."), WARN_TEXT)
             return
@@ -977,7 +981,7 @@ class BackupApp:
     def _download_check_worker(self, backup, provider, filename):
         try:
             info = cloud.remote_file(provider, core.cloud_remote_dir(backup), filename)
-        except Exception as exc:  # noqa: BLE001 - błąd chmury trafia do statusu
+        except Exception as exc:  # noqa: BLE001 - cloud error goes to the status line
             self._queue.put(("download_failed", (backup["id"], str(exc))))
             return
         if not info:
@@ -986,7 +990,7 @@ class BackupApp:
             self._queue.put(("download_ready", (backup["id"], filename, info)))
 
     def _toggle_download(self, backup_id):
-        """Przycisk Stop na karcie, w której trwa pobieranie."""
+        """Stop button on the card whose download is running"""
         if self._downloading != backup_id:
             return
         self._download_cancel.set()
@@ -1003,7 +1007,7 @@ class BackupApp:
                                 "with the cloud destination on.", name=name), WARN_TEXT)
 
     def _download_ready(self, backup_id, filename, info):
-        """Krok 2: kopia jest — pokaż jej rozmiar/datę i pozwól wybrać folder."""
+        """Step 2: the copy is there, so show size and date and let the user pick a folder"""
         backup = core.get_backup(self.state, backup_id)
         if not backup:
             self._downloading = None
@@ -1042,7 +1046,7 @@ class BackupApp:
             cloud.download_file(target, provider, core.cloud_remote_dir(backup),
                                 filename, on_percent=percent,
                                 should_stop=self._download_cancel.is_set)
-        except Exception as exc:  # noqa: BLE001 - komunikat z cloud.py jest gotowy
+        except Exception as exc:  # noqa: BLE001 - the cloud.py message is ready
             if self._download_cancel.is_set():
                 self._queue.put(("download_cancelled", (backup["id"], target)))
             else:
@@ -1075,7 +1079,7 @@ class BackupApp:
                                 path=short_path(target, 96)), OK_TEXT)
 
     def _download_cancelled(self, backup_id, target):
-        """Stop na karcie: rclone ubity, pliki .partial usunięte przez cloud.py."""
+        """Stop on that card: rclone killed, .partial files removed by cloud.py"""
         self._downloading = None
         self._download_cancel.clear()
         self._hide_progress()
@@ -1090,7 +1094,7 @@ class BackupApp:
         self._set_status(i18n.t("Download failed: {message}", message=message), ERR_TEXT)
 
     def _show_download_progress(self, backup_id, percent, text):
-        """Pasek postępu pobierania; Google Drive raportuje procent dopiero na końcu."""
+        """Download bar; Google Drive reports a percentage only at the end"""
         if not self.progress_row:
             return
         if not self.progress_row.winfo_manager():
@@ -1117,7 +1121,7 @@ class BackupApp:
 
     @staticmethod
     def _free_download_path(folder, filename):
-        """Nie nadpisuj istniejącego pliku: „kopia.zip”, „kopia (2).zip”, …"""
+        """Never overwrite an existing file: "copy.zip", "copy (2).zip" and so on"""
         stem, ext = os.path.splitext(filename)
         candidate = os.path.join(folder, filename)
         counter = 2
@@ -1128,7 +1132,7 @@ class BackupApp:
 
     @staticmethod
     def _cloud_when(modified):
-        """Data pliku w chmurze (UTC z rclone) w ludzkim formacie lokalnym."""
+        """Cloud file date, UTC from rclone, in the local format"""
         if not modified:
             return ""
         try:
@@ -1139,9 +1143,9 @@ class BackupApp:
             stamp = stamp.astimezone().replace(tzinfo=None)
         return core.human_when(stamp.isoformat(timespec="seconds"))
 
-    # ---- lista backupów: kopia i przywracanie --------------------------
+    # backup list: copying and restoring
     def _open_menu(self):
-        """Menu aplikacji: ramka w oknie, więc nie zależy od fokusu ani z-order Windows."""
+        """App menu: a frame inside the window, so focus and Windows z-order do not matter"""
         if getattr(self, "_menu", None) is not None:
             self._close_menu()
             return
@@ -1173,7 +1177,7 @@ class BackupApp:
         self._menu = frame
 
     def _on_root_click(self, event):
-        """Kliknięcie obok menu je zamyka; klik w sam przycisk Menu tylko je przełącza."""
+        """A click outside closes the menu, a click on the Menu button only toggles it"""
         frame = getattr(self, "_menu", None)
         if frame is None:
             return
@@ -1194,7 +1198,7 @@ class BackupApp:
             return False
 
     def _close_menu(self):
-        """Ramka menu jest częścią okna, więc wystarczy ją zniszczyć."""
+        """The menu frame belongs to the window, so destroying it is enough"""
         frame = getattr(self, "_menu", None)
         self._menu = None
         if frame is None:
@@ -1205,7 +1209,7 @@ class BackupApp:
             pass
 
     def _menu_items(self):
-        """Pozycje menu: (etykieta, komenda, aktywna); komenda None = nagłówek."""
+        """Menu items: (label, command, enabled), a None command marks a header"""
         providers = [name for name in ("dropbox", "gdrive") if cloud.remote_ready(name)]
         items = [(i18n.t("Backup list"), None, None),
                  (i18n.t("Local…"), self._save_list_local, True)]
@@ -1257,7 +1261,7 @@ class BackupApp:
         self._check_updates(silent=False)
 
     def _purge_cache(self, manual=False, quiet=False):
-        """Kasuje mapy i staging po backupach, których nie ma już na liście."""
+        """Drops maps and staging for backups no longer on the list"""
         keep = [item.get("id") for item in self.state.get("backups", [])]
         days = 0 if manual else 7
 
@@ -1276,7 +1280,7 @@ class BackupApp:
                                 count=removed, size=core.human_size(freed)), OK_TEXT)
 
     def _list_ready(self):
-        """Czy można ruszyć operację na liście, czyli nic nie trwa w tle."""
+        """True when a list operation may start, meaning nothing runs in the background"""
         if self._running_id or self._downloading or self._list_working:
             self._set_status(i18n.t("Finish the current run first."), WARN_TEXT)
             return False
@@ -1324,7 +1328,7 @@ class BackupApp:
 
         try:
             info = list_backup.cloud_upload(payload, provider, on_percent=percent)
-        except Exception as exc:  # noqa: BLE001 - komunikat list_backup jest gotowy
+        except Exception as exc:  # noqa: BLE001 - the list_backup message is ready
             self._queue.put(("list_failed", (str(exc),)))
             return
         self._queue.put(("list_saved",
@@ -1384,7 +1388,7 @@ class BackupApp:
     def _restore_list_worker(self, provider):
         try:
             payload = list_backup.cloud_download(provider)
-        except Exception as exc:  # noqa: BLE001 - błąd chmury trafia do statusu
+        except Exception as exc:  # noqa: BLE001 - cloud error goes to the status line
             self._queue.put(("list_failed", (str(exc),)))
             return
         self._queue.put(("list_restore_ready", (payload, provider)))
@@ -1400,7 +1404,7 @@ class BackupApp:
         self._confirm_restore(payload, label)
 
     def _confirm_restore(self, payload, source):
-        """Lista z pliku zastąpi obecną, więc pytamy, bo tego nie da się cofnąć."""
+        """A list from a file replaces the current one, so ask: it cannot be undone"""
         incoming = payload.get("backups") or []
         current = len(self.state.get("backups") or [])
         self._set_status(i18n.t("Restoring the list…"), MUTED)
@@ -1427,9 +1431,9 @@ class BackupApp:
                                    missing=missing)
         self._set_status(text, OK_TEXT if not missing else WARN_TEXT)
 
-    # ---- aktualizacja programu -----------------------------------------
+    # updating the program
     def _check_updates(self, silent=True):
-        """Pyta GitHuba o nowsze wydanie: raz po starcie albo z menu."""
+        """Asks GitHub for a newer release, once at startup or from the menu"""
         if self._update_busy:
             return
         self._update_busy = True
@@ -1814,8 +1818,7 @@ class BackupDialog(ctk.CTkToplevel):
                                             hover_color=DANGER_SOFT, text_color=ERR_TEXT,
                                             border_width=1, border_color=DANGER,
                                             corner_radius=8, font=F_MUTED)
-        # Widoczny tylko wtedy, gdy token przestał działać — logowanie od nowa
-        # tym samym client ID, bez wklejania klucza.
+        # Only visible once the token stopped working: log in again with the same client ID
         self.btn_cloud_reconnect = make_button(cloud_head, i18n.t("Reconnect"),
                                                self._reconnect_cloud, width=132,
                                                height=28, fg_color=ACCENT,
@@ -2181,7 +2184,7 @@ class BackupDialog(ctk.CTkToplevel):
             self._cloud_queue.put(("error", str(exc)))
 
     def _probe_cloud_state(self, provider):
-        """Pyta chmurę w tle, czy token jeszcze działa (bez blokowania okna)."""
+        """Asks the cloud in the background whether the token still works"""
         if self._checking_state:
             return
         self._checking_state = True
@@ -2191,12 +2194,12 @@ class BackupDialog(ctk.CTkToplevel):
     def _probe_worker(self, provider):
         try:
             state = cloud.token_state(provider)
-        except Exception:  # noqa: BLE001 - brak odpowiedzi to nie wysypka okna
+        except Exception:  # noqa: BLE001 - no answer is not a broken window
             state = "offline"
         self._cloud_queue.put(("state", (provider, state)))
 
     def _reconnect_cloud(self):
-        """Odświeżenie logowania tym samym client ID — bez wklejania klucza."""
+        """Refreshes the login with the same client ID, no key to paste again"""
         provider = self._provider
         if provider == "none" or self._connecting or self._reconnecting:
             return
@@ -2220,7 +2223,7 @@ class BackupDialog(ctk.CTkToplevel):
             cloud.reconnect(provider, on_status=status)
             self._cloud_states[provider] = "ok"
             self._cloud_queue.put(("done", ""))
-        except Exception as exc:  # noqa: BLE001 - komunikat do okna
+        except Exception as exc:  # noqa: BLE001 - message goes to the window
             self._cloud_queue.put(("error", str(exc)))
 
     def _poll_cloud(self):
@@ -2468,7 +2471,7 @@ class GoogleHelpDialog(ctk.CTkToplevel):
             self.on_open(self.URL)
 
 class AboutDialog(ctk.CTkToplevel):
-    """Informacje o programie, autorze i miejscu zajmowanym przez cache."""
+    """Program, author and the space the cache takes"""
 
     PORTFOLIO = "https://adamwarzecha.vercel.app"
     GITHUB = "https://github.com/Adamowyy"

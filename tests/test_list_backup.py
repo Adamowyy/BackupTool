@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Testy pliku listy backupów: zapis, odczyt, chmura (rclone mockowany)."""
+"""List file tests: save, read, cloud exchange with rclone mocked"""
 
 import json
 import os
@@ -126,7 +126,7 @@ class ListPayloadTests(unittest.TestCase):
 
 
 class ListCloudTests(unittest.TestCase):
-    """Wymiana listy z chmurą: rclone mockowany, bez sieci i konta."""
+    """Exchange with the cloud, rclone mocked, no network or account"""
 
     def setUp(self):
         i18n.set_language("en")
@@ -196,13 +196,13 @@ class ListCloudTests(unittest.TestCase):
 
 
 class RestoreUiTests(unittest.TestCase):
-    """Przywrócenie listy w UI bez okna Tk (obiekt aplikacji na sucho)."""
+    """Restoring a list in the UI without a Tk window"""
 
     @classmethod
     def setUpClass(cls):
         try:
             import app as app_module
-        except Exception:  # pragma: no cover - brak GUI w środowisku testowym
+        except Exception:  # pragma: no cover - no GUI in the test environment
             raise unittest.SkipTest("customtkinter not available")
         cls.app_module = app_module
 
@@ -272,13 +272,13 @@ class RestoreUiTests(unittest.TestCase):
 
 
 class NeedsSetupUiTests(unittest.TestCase):
-    """Wiersz „Wymaga konfiguracji” zamiast błędu dopiero po kliknięciu Start."""
+    """A needs-setup row instead of an error only after Start"""
 
     @classmethod
     def setUpClass(cls):
         try:
             import app as app_module
-        except Exception:  # pragma: no cover - brak GUI w środowisku testowym
+        except Exception:  # pragma: no cover - no GUI in the test environment
             raise unittest.SkipTest("customtkinter not available")
         cls.app_module = app_module
 

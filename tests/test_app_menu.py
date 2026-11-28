@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Pozycje menu aplikacji (kopia/przywracanie listy)."""
+"""App menu items: copy and restore the list"""
 
 import os
 import sys

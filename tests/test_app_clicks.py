@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Kliknięcia w przyciski: CTk 6.0 gubi je bez wcześniejszego <Enter>."""
+"""Button clicks: CTk 6.0 loses them without a prior <Enter>"""
 
 import os
 import sys
@@ -12,7 +12,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-import app  # noqa: F401  (podmienia CTkButton._on_release)
+import app  # noqa: F401  (patches CTkButton._on_release)
 
 
 class ClickTest(unittest.TestCase):

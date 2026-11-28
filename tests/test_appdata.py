@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Testy backupu danych aplikacji (Hermes / Obsidian) — bez GUI."""
+"""App data backup (Hermes / Obsidian) without the GUI"""
 
 import json
 import os
@@ -235,7 +235,7 @@ class AppDataBackupTests(unittest.TestCase):
     def test_sqlite_is_snapshotted_not_copied_half_written(self):
         db = os.path.join(self.out, "..", "zywa.db")
         make_db(db, rows=("x", "y", "z"))
-        holder = sqlite3.connect(db)          # baza otwarta, jak w działającym Hermesie
+        holder = sqlite3.connect(db)          # database open, as in a running Hermes
         holder.execute("INSERT INTO t VALUES ('w')")
         holder.commit()
         try:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Generuje icon.ico / icon.png dla BackupTool (bez zewnętrznych plików)."""
+"""Draws icon.ico and icon.png for BackupTool, with no external files"""
 
 import os
 
@@ -32,7 +32,7 @@ def draw_icon(size: int) -> Image.Image:
     draw = ImageDraw.Draw(image)
     unit = size / 100.0
 
-    # strzałka w dół (kopia zapasowa)
+    # down arrow: a backup
     shaft_w = 13 * unit
     top = 24 * unit
     bottom = 55 * unit
@@ -43,7 +43,7 @@ def draw_icon(size: int) -> Image.Image:
              (cx, bottom + 8 * unit)]
     draw.polygon(arrow, fill=(255, 255, 255, 255))
 
-    # taca pod spodem
+    # tray underneath
     draw.rounded_rectangle([20 * unit, 68 * unit, 80 * unit, 82 * unit],
                            radius=int(6 * unit), fill=(255, 255, 255, 235))
     return image
