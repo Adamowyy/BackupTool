@@ -31,15 +31,15 @@ def _font_file(bold):
 
 
 class _Text:
-    """Tk font for measuring, PIL font for painting — the same metrics."""
+    """CTk font sizes are pixels, so PIL and Tk must both use pixels here."""
 
     def __init__(self, spec, scale):
-        self.tk = tkfont.Font(font=spec)
-        size = self.tk.cget("size")
-        points = size if size > 0 else -size * 72 / 96
-        bold = "bold" in (self.tk.cget("weight") or "")
-        pixels = max(6, int(round(points * 96 / 72 * scale)))
+        family = spec[0]
+        pixels = max(6, int(round(abs(spec[1]) * scale)))
+        bold = "bold" in spec[2:]
         self.img = ImageFont.truetype(_font_file(bold), pixels)
+        self.tk = tkfont.Font(family=family, size=-pixels,
+                              weight="bold" if bold else "normal")
         self.linespace = self.tk.metrics("linespace")
         self.ascent = self.tk.metrics("ascent")
 
@@ -52,6 +52,9 @@ class BackupList(tk.Frame):
     GAP = 10
     CARD_PAD_X = 16
     CARD_PAD_Y = 13
+    SOURCES_TOP = 45
+    LINE_PITCH = 28
+    BOTTOM_PAD = 16
     RADIUS = 12
     BTN_H = 34
     BTN_RADIUS = 9
@@ -67,9 +70,9 @@ class BackupList(tk.Frame):
         self._owner = owner
         self._c = colors
         try:
+            scale = max(1.0, float(ctk.ScalingTracker.get_widget_scaling(self)))
+        except Exception:
             scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
-        except tk.TclError:
-            scale = 1.0
         self._scale = scale
         self._t = {key: _Text(spec, scale) for key, spec in fonts.items()}
 
@@ -264,11 +267,11 @@ class BackupList(tk.Frame):
                                                     (row["target"], c["subtle"]))
         detail_lines = self._wrap(detail_text, small, info_w)
 
-        text_top = pad_y + s(26)
-        sources_h = len(sources_lines) * small.linespace
-        detail_h = len(detail_lines) * small.linespace
-        height = max(text_top + sources_h + s(2) + detail_h,
-                     pad_y + btn_h) + pad_y
+        line_pitch = s(self.LINE_PITCH)
+        sources_top = s(self.SOURCES_TOP)
+        detail_top = sources_top + len(sources_lines) * line_pitch
+        height = max(detail_top + len(detail_lines) * line_pitch + s(self.BOTTOM_PAD),
+                     btn_h + 2 * pad_y)
         photo = Image.new("RGB", (max(right + s(2), 1), height), c["card"])
         draw = ImageDraw.Draw(photo)
 
@@ -277,7 +280,7 @@ class BackupList(tk.Frame):
                                outline=c["accent"] if selected else c["border"])
 
         hits = []
-        btn_y = pad_y
+        btn_y = max(pad_y, (height - btn_h) // 2)
         bx = actions_x - start_w
         self._button(draw, photo.size[0], bx, btn_y, start_w, btn_h,
                      row["start"], lambda: self._fire(row["id"], row["start"]["action"]),
@@ -313,22 +316,23 @@ class BackupList(tk.Frame):
                      "action": lambda bid=row["id"]: self._fire(bid, "select"),
                      "cursor": "hand2", "row": row["id"]})
 
-        self._text(draw, info_x, pad_y, shown_name, name_font, c["text"])
-        draw.rounded_rectangle([info_x + name_font.measure(shown_name) + s(10),
-                                pad_y + s(1),
-                                info_x + name_font.measure(shown_name) + s(10) + badge_w,
-                                pad_y + s(23)], s(6), fill=badge_fg)
-        self._text(draw, info_x + name_font.measure(shown_name) + s(10) + badge_w / 2,
-                   pad_y + s(12), badge_text, badge_font, badge_text_color, center=True)
+        self._text(draw, info_x, s(self.CARD_PAD_Y) - s(1), shown_name, name_font,
+                   c["text"])
+        badge_left = info_x + name_font.measure(shown_name) + s(10)
+        badge_top = s(self.CARD_PAD_Y) - s(2)
+        draw.rounded_rectangle([badge_left, badge_top, badge_left + badge_w,
+                                badge_top + s(22)], s(6), fill=badge_fg)
+        self._text(draw, badge_left + badge_w / 2, badge_top + s(11), badge_text,
+                   badge_font, badge_text_color, center=True)
 
-        y = text_top
+        y = s(self.SOURCES_TOP)
         for line in sources_lines:
             self._text(draw, info_x, y, line, small, row["sources_color"])
-            y += small.linespace
-        y += s(2)
+            y += line_pitch
+        y = detail_top
         for line in detail_lines:
             self._text(draw, info_x, y, line, small, detail_color)
-            y += small.linespace
+            y += line_pitch
         return photo, height, hits
 
     def _render_empty(self, width, title, subtitle, button_label):
