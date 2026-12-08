@@ -15,6 +15,7 @@ import backup_core as core
 import cloud
 import i18n
 import list_backup
+import list_view
 import updater
 
 if sys.stdout is None:
@@ -155,6 +156,18 @@ def make_button(parent, text, command, **kwargs):
 
     return ctk.CTkButton(parent, text=text, command=fire, **kwargs)
 
+# Colours and fonts for the canvas-drawn list (list_view.BackupList)
+LIST_COLORS = {
+    "card": CARD, "card_hover": CARD_HOVER, "card_sel": CARD_SEL,
+    "border": BORDER, "text": TEXT, "muted": MUTED, "subtle": SUBTLE,
+    "accent": ACCENT, "accent_hover": ACCENT_HOVER, "on_accent": ON_ACCENT,
+}
+LIST_FONTS = {
+    "name": F_NAME, "small": F_SMALL, "badge": F_BADGE, "button": F_BUTTON,
+    "panel": F_PANEL,
+}
+
+
 class BackupApp:
     IDLE = "Click Start to refresh a copy."
     EMPTY = "Add your first backup to get started."
@@ -165,8 +178,6 @@ class BackupApp:
         self.detection = appdata_detect.detect()
         i18n.set_language(self.state.get("language") or i18n.DEFAULT_LANGUAGE)
         self._queue = queue.Queue()
-        self._detail_labels = {}
-        self._start_buttons = {}
         self._ready_this_session = set()
         self._running_id = None
         self._renewing = set()
@@ -290,10 +301,11 @@ class BackupApp:
             width=196, height=30, fg_color=ACCENT, hover_color=ACCENT_HOVER,
             text_color=ON_ACCENT, corner_radius=8, font=F_SMALL)
 
-        self.scroll = ctk.CTkScrollableFrame(
-            main, fg_color=CARD, corner_radius=14,
-            scrollbar_button_color=BORDER, scrollbar_button_hover_color=SUBTLE)
-        self.scroll.pack(fill="both", expand=True, pady=(0, 12))
+        container = ctk.CTkFrame(main, fg_color=CARD, corner_radius=14)
+        container.pack(fill="both", expand=True, pady=(0, 12))
+
+        self.scroll = list_view.BackupList(container, self, LIST_COLORS, LIST_FONTS)
+        self.scroll.pack(fill="both", expand=True, padx=2, pady=2)
 
         self.footer = ctk.CTkFrame(root, fg_color="transparent")
         self.footer.pack(fill="x", padx=24, pady=(0, 16))
@@ -330,8 +342,6 @@ class BackupApp:
                 widget.destroy()
         except Exception:
             pass
-        self._detail_labels = {}
-        self._start_buttons = {}
         self._build_ui()
         self._refresh_list()
         if self._update:
@@ -340,11 +350,6 @@ class BackupApp:
             self._set_status(i18n.t("Copying…"), MUTED)
 
     def _refresh_list(self):
-        for widget in self.scroll.winfo_children():
-            widget.destroy()
-        self._detail_labels = {}
-        self._start_buttons = {}
-
         backups = self.state.get("backups", [])
         if backups:
             self.lbl_count.configure(
@@ -357,14 +362,6 @@ class BackupApp:
             self.lbl_count.pack_forget()
             if self.status.cget("text") == i18n.t(self.IDLE):
                 self._set_status(i18n.t(self.EMPTY), SUBTLE)
-
-        try:
-            if backups:
-                self.scroll._scrollbar.grid()
-            else:
-                self.scroll._scrollbar.grid_remove()
-        except Exception:
-            pass
 
         running = bool(self._running_id or self._batch_queue)
         self.btn_all.configure(
@@ -380,132 +377,95 @@ class BackupApp:
             self._build_empty_state()
             return
 
-        ctk.CTkFrame(self.scroll, fg_color="transparent", height=4).pack(fill="x")
+        self.scroll.set_rows(self._row_specs(backups), self._selected)
+
+    def _row_specs(self, backups):
+        """Plain description of every row: the list only draws, app.py decides."""
+        rows = []
         for backup in backups:
-            self._make_card(backup)
+            backup_id = backup["id"]
+            running = backup_id == self._running_id
+            downloading = backup_id == self._downloading
+            queued = backup_id in self._batch_queue
+            problem = core.setup_problem(backup)
+            rows.append({
+                "id": backup_id,
+                "name": backup.get("name") or "-",
+                "badge": self._badge_for(backup, problem),
+                "sources": self._sources_line(backup),
+                "sources_color": ERR_TEXT if core.missing_sources(backup) else MUTED,
+                "target": self._target_line(backup),
+                "start": self._start_spec(backup, running, downloading, queued, problem),
+                "settings": i18n.t("Open settings"),
+                "download": self._download_spec(backup, downloading),
+            })
+        return rows
+
+    def _start_spec(self, backup, running, downloading, queued, problem):
+        """The one action button that changes meaning with the row state."""
+        if downloading:
+            return {"label": i18n.t("Stop"), "action": "download_stop",
+                    "fill": DANGER_SOFT, "hover": DANGER_SOFT_HOVER,
+                    "text": ERR_TEXT, "outline": "", "width": 96}
+        if queued and not running:
+            return {"label": i18n.t("Remove"), "action": "unqueue", "fill": "",
+                    "hover": CARD_SEL, "text": WARN_TEXT, "outline": BORDER,
+                    "width": 96}
+        if not running and (backup.get("last_run") or {}).get("needs_reauth"):
+            # Cloud session expired (Google: 7 days in Testing); one click renews it
+            return {"label": i18n.t("Renew session"), "action": "renew",
+                    "fill": DANGER_SOFT, "hover": DANGER_SOFT_HOVER,
+                    "text": ERR_TEXT, "outline": DANGER, "width": 128}
+        if problem and not running:
+            # The source may be gone after restoring a list elsewhere
+            return {"label": i18n.t("Set up"), "action": "fix",
+                    "fill": DANGER_SOFT, "hover": DANGER_SOFT_HOVER,
+                    "text": ERR_TEXT, "outline": DANGER, "width": 96}
+        if running:
+            return {"label": i18n.t("Stop"), "action": "stop", "fill": DANGER_SOFT,
+                    "hover": DANGER_SOFT_HOVER, "text": ERR_TEXT, "outline": "",
+                    "width": 100}
+        return {"label": i18n.t("Start"), "action": "run", "fill": ACCENT,
+                "hover": ACCENT_HOVER, "text": ON_ACCENT, "outline": "", "width": 100}
+
+    def _download_spec(self, backup, downloading):
+        """Downloads only make sense for a cloud target, a local copy is on disk"""
+        if core.cloud_provider(backup) == "none":
+            return None
+        return {"label": i18n.t("↓  Download"),
+                "action": "download_stop" if downloading else "download",
+                "color": SUBTLE if downloading else INFO_TEXT,
+                "enabled": not downloading}
+
+    def on_row_action(self, backup_id, action):
+        """Every click from the list lands here, named the way the row describes it."""
+        if action == "new":
+            self._new_backup()
+        elif action == "select":
+            self._toggle_select(backup_id)
+        elif action == "run":
+            self._start_run(backup_id)
+        elif action == "stop":
+            self._toggle_run(backup_id)
+        elif action == "unqueue":
+            self._unqueue(backup_id)
+        elif action == "renew":
+            self._renew_session(backup_id)
+        elif action == "fix":
+            backup = core.get_backup(self.state, backup_id)
+            self._fix_backup(backup_id, core.setup_problem(backup) if backup else "")
+        elif action == "settings":
+            self._edit_backup(backup_id)
+        elif action == "download":
+            self._download_from_cloud(backup_id)
+        elif action == "download_stop":
+            self._toggle_download(backup_id)
 
     def _build_empty_state(self):
-        box = ctk.CTkFrame(self.scroll, fg_color="transparent")
-        box.pack(fill="both", expand=True, pady=(80, 80))
-        ctk.CTkLabel(box, text=i18n.t("No backups yet"), font=F_PANEL,
-                     text_color=TEXT).pack()
-        ctk.CTkLabel(box, text=i18n.t("Pick a folder or a file, name the copy and "
-                                      "choose where it lives."),
-                     font=F_SMALL, text_color=MUTED).pack(pady=(6, 16))
-        make_button(box, i18n.t("Create your first backup"), self._new_backup,
-                    width=190, height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                    text_color=ON_ACCENT, corner_radius=10,
-                    font=F_BUTTON).pack()
-
-    def _make_card(self, backup):
-        card = ctk.CTkFrame(self.scroll, fg_color=CARD_HOVER, corner_radius=12,
-                            border_width=1, border_color=BORDER)
-        card.pack(fill="x", padx=8, pady=(0, 10))
-        inner = ctk.CTkFrame(card, fg_color="transparent")
-        inner.pack(fill="x", padx=16, pady=13)
-
-        actions = ctk.CTkFrame(inner, fg_color="transparent")
-        actions.pack(side="right", padx=(16, 0))
-        running = backup["id"] == self._running_id
-        downloading = backup["id"] == self._downloading
-        queued = backup["id"] in self._batch_queue
-        problem = core.setup_problem(backup)
-        if downloading:
-            stop_style = dict(fg_color=DANGER_SOFT, hover_color=DANGER_SOFT_HOVER,
-                              text_color=ERR_TEXT, border_width=0)
-            btn_start = make_button(
-                actions, i18n.t("Stop"),
-                lambda bid=backup["id"]: self._toggle_download(bid),
-                width=96, height=34, corner_radius=9, font=F_BUTTON, **stop_style)
-            btn_start.pack(side="right")
-        elif queued and not running:
-            btn_start = make_button(
-                actions, i18n.t("Remove"),
-                lambda bid=backup["id"]: self._unqueue(bid),
-                width=96, height=34, fg_color="transparent", hover_color=CARD_SEL,
-                text_color=WARN_TEXT, border_width=1, border_color=BORDER,
-                corner_radius=9, font=F_BUTTON)
-            btn_start.pack(side="right")
-        elif not running and (backup.get("last_run") or {}).get("needs_reauth"):
-            # Cloud session expired (Google: 7 days in Testing); one click renews and retries
-            btn_start = make_button(
-                actions, i18n.t("Renew session"),
-                lambda bid=backup["id"]: self._renew_session(bid),
-                width=118, height=34, fg_color=DANGER_SOFT,
-                hover_color=DANGER_SOFT_HOVER, text_color=ERR_TEXT,
-                border_width=1, border_color=DANGER,
-                corner_radius=9, font=F_BUTTON)
-            btn_start.pack(side="right")
-        elif problem and not running:
-            # The source may be gone after restoring a list elsewhere, so the row opens settings
-            btn_start = make_button(
-                actions, i18n.t("Set up"),
-                lambda bid=backup["id"], reason=problem: self._fix_backup(bid, reason),
-                width=96, height=34, fg_color=DANGER_SOFT,
-                hover_color=DANGER_SOFT_HOVER, text_color=ERR_TEXT,
-                border_width=1, border_color=DANGER,
-                corner_radius=9, font=F_BUTTON)
-            btn_start.pack(side="right")
-        else:
-            style = dict(fg_color=DANGER_SOFT, hover_color=DANGER_SOFT_HOVER,
-                         text_color=ERR_TEXT, border_width=0) if running else \
-                dict(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT)
-            action = (lambda bid=backup["id"]: self._toggle_run(bid)) if running else \
-                (lambda bid=backup["id"]: self._start_run(bid))
-            btn_start = make_button(actions, i18n.t("Stop") if running else i18n.t("Start"),
-                                    action, width=96, height=34, corner_radius=9,
-                                    font=F_BUTTON, **style)
-            btn_start.pack(side="right")
-        make_button(actions, i18n.t("Open settings"),
-                    lambda bid=backup["id"]: self._edit_backup(bid),
-                    width=112, height=34, fg_color="transparent", hover_color=CARD_SEL,
-                    text_color=MUTED, border_width=1, border_color=BORDER,
-                    corner_radius=9, font=F_SMALL).pack(side="right", padx=(0, 8))
-        # Downloads only make sense for a cloud target, a local copy is already on disk
-        if core.cloud_provider(backup) != "none":
-            btn_down = make_button(actions, i18n.t("⇣  Download"),
-                                   lambda bid=backup["id"]: self._download_from_cloud(bid),
-                                   width=122, height=34, fg_color="transparent",
-                                   hover_color=CARD_SEL,
-                                   text_color=SUBTLE if downloading else INFO_TEXT,
-                                   border_width=1, border_color=BORDER, corner_radius=9,
-                                   font=F_SMALL)
-            btn_down.pack(side="right", padx=(0, 8))
-            if downloading:
-                btn_down.configure(state="disabled")
-
-        select = ctk.CTkCheckBox(
-            inner, text="", width=22, checkbox_width=18, checkbox_height=18,
-            border_color=BORDER, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-            checkmark_color=ON_ACCENT, corner_radius=5,
-            command=lambda bid=backup["id"]: self._toggle_select(bid))
-        select.pack(side="left", padx=(0, 12))
-        if backup["id"] in self._selected:
-            select.select()
-
-        info = ctk.CTkFrame(inner, fg_color="transparent")
-        info.pack(side="left", fill="x", expand=True)
-
-        name_row = ctk.CTkFrame(info, fg_color="transparent")
-        name_row.pack(fill="x")
-        ctk.CTkLabel(name_row, text=backup.get("name") or "-", font=F_NAME,
-                     text_color=TEXT, anchor="w").pack(side="left")
-        text, fg, fg_text = self._badge_for(backup, problem)
-        ctk.CTkLabel(name_row, text=text, font=F_BADGE, text_color=fg_text,
-                     fg_color=fg, corner_radius=6, height=22, padx=9).pack(
-            side="left", padx=(10, 0))
-
-        ctk.CTkLabel(info, text=self._sources_line(backup), font=F_SMALL,
-                     text_color=ERR_TEXT if core.missing_sources(backup) else MUTED,
-                     anchor="w", wraplength=560).pack(
-            fill="x", pady=(5, 0))
-        label = ctk.CTkLabel(info, text=self._target_line(backup), font=F_SMALL,
-                             text_color=SUBTLE, anchor="w", justify="left",
-                             wraplength=560)
-        label.pack(fill="x", pady=(2, 0))
-        self._detail_labels[backup["id"]] = label
-        self._start_buttons[backup["id"]] = btn_start
-
+        self.scroll.show_empty(
+            i18n.t("No backups yet"),
+            i18n.t("Pick a folder or a file, name the copy and choose where it lives."),
+            i18n.t("Create your first backup"), "new")
     def _badge_for(self, backup, problem=None):
         if backup["id"] == self._running_id:
             return (i18n.t("Running…"), CARD_SEL, ACCENT)
@@ -618,6 +578,7 @@ class BackupApp:
             self._selected.discard(backup_id)
         else:
             self._selected.add(backup_id)
+        self.scroll.set_selected(self._selected)
         self._refresh_select_state()
 
     def _refresh_select_state(self):
@@ -852,12 +813,7 @@ class BackupApp:
 
         if self._running_id:
             self._set_status(text, MUTED)
-        card_label = self._detail_labels.get(backup_id)
-        if card_label is not None:
-            try:
-                card_label.configure(text=text, text_color=ACCENT)
-            except Exception:
-                pass
+        self.scroll.set_detail(backup_id, text, ACCENT)
 
     def _hide_progress(self):
         self.progress_bar.stop()
@@ -1112,12 +1068,7 @@ class BackupApp:
             bar.set(max(0.0, min(1.0, percent / 100)))
             self.lbl_progress.configure(text=f"{percent}%")
         self._set_status(text, MUTED)
-        card_label = self._detail_labels.get(backup_id)
-        if card_label is not None:
-            try:
-                card_label.configure(text=text, text_color=ACCENT)
-            except Exception:
-                pass
+        self.scroll.set_detail(backup_id, text, ACCENT)
 
     @staticmethod
     def _free_download_path(folder, filename):

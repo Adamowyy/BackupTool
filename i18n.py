@@ -310,7 +310,7 @@ PL = {
         "Pobieranie trwało zbyt długo i zostało przerwane.",
     "The download finished but the file is missing.":
         "Pobieranie się skończyło, ale pliku nie ma na dysku.",
-    "⇣  Download": "⇣  Pobierz",
+    "↓  Download": "↓  Pobierz",
     "Checking the cloud…": "Sprawdzam chmurę…",
     "Checking the cloud for “{name}”…": "Sprawdzam chmurę: „{name}”…",
     "No copy in the cloud yet for “{name}” — run the backup with the cloud destination on.":
